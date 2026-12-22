@@ -8,7 +8,7 @@
 
 ## 构建通道
 
-仓库有 **2 条 workflow**：
+仓库有 **3 条 workflow**（2 条构建入口 + 1 条诊断工具入口）：
 
 | Workflow | 角色 | 说明 |
 |---|---|---|
@@ -49,6 +49,7 @@ U-Boot workflow 与固件入口分离：板型命名与 Release 语义不同，�
 .github/workflows/
   build-ont-unified.yml       固件唯一入口（select + rtw89 两个 job）
   build-uboot-youhua.yml      U-Boot 入口
+  tools-regtool.yml           诊断工具 regtool 独立入口（仅 artifact）
 boards/pt1570-r10/            R10 的 Config / scripts / files
 boards/pt1570-h10-cu/         H10-CU 的 Config / scripts / files / firmware
 scripts/files-common/         两机型共用的 LuCI / uci-defaults / 按键与 LED 脚本（单一事实源）
@@ -56,7 +57,6 @@ scripts/patches-shared/       两 rtw89 板共用补丁（140 iFEM TX power）
 scripts/apk-keys/             两机型共用 apk 公钥（唯一副本）
 uboot/stocks/<board>/         设备专用原厂 mtd0 备份
 uboot/tools/                  CU / R10 灯表静态护栏
-migration/                    历史迁移检查清单与设备预检脚本
 docs/                         历史记录与同步策略
 ```
 
