@@ -7,7 +7,7 @@
 # ==================== 三机型统一软件基线 ====================
 CONFIG_TARGET_taurus=y
 CONFIG_TARGET_taurus_generic=y
-CONFIG_TARGET_BOARD="rtl9617c"
+CONFIG_TARGET_BOARD="taurus"
 CONFIG_TARGET_SUBTARGET="generic"
 CONFIG_TARGET_ARCH_PACKAGES="aarch64_cortex-a53"
 # ---- CI 缓存 ----
