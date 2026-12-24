@@ -28,7 +28,7 @@ import pathlib
 import re
 import sys
 
-PON_DIR = "target/linux/rtl9617c/files-6.18/drivers/net/ethernet/realtek/rtl9617c/pon"
+PON_DIR = "target/linux/taurus/files-6.18/drivers/net/ethernet/realtek/rtl9617c/pon"
 
 # ---- 1) pon.h：结构体字段 -------------------------------------------------
 PON_H_OLD = "\tchar factory_serial_number[17];\n"

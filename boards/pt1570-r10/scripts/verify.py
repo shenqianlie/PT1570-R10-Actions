@@ -35,23 +35,23 @@ def read(path):
         return ""
 
 
-DTS_REL = "target/linux/rtl9617c/dts/rtl9617c-pt1570-r10-4ge.dts"
+DTS_REL = "target/linux/taurus/dts/rtl9617c-pt1570-r10-4ge.dts"
 COMPAT = "youhua,pt1570-r10-4ge"
 PROFILE = "youhua_pt1570_r10_4ge"
 
-cfg = read(os.path.join(SRC, "target/linux/rtl9617c/config-6.18"))
-dtsi = read(os.path.join(SRC, "target/linux/rtl9617c/dts/rtk-taurus.dtsi"))
+cfg = read(os.path.join(SRC, "target/linux/taurus/config-6.18"))
+dtsi = read(os.path.join(SRC, "target/linux/taurus/dts/rtk-taurus.dtsi"))
 dts = read(os.path.join(SRC, DTS_REL))
-mk = read(os.path.join(SRC, "target/linux/rtl9617c/image/Makefile"))
-plat = read(os.path.join(SRC, "target/linux/rtl9617c/base-files/lib/upgrade/platform.sh"))
-board_net = read(os.path.join(SRC, "target/linux/rtl9617c/base-files/etc/board.d/02_network"))
-board_leds = read(os.path.join(SRC, "target/linux/rtl9617c/base-files/etc/board.d/01_leds"))
+mk = read(os.path.join(SRC, "target/linux/taurus/image/Makefile"))
+plat = read(os.path.join(SRC, "target/linux/taurus/base-files/lib/upgrade/platform.sh"))
+board_net = read(os.path.join(SRC, "target/linux/taurus/base-files/etc/board.d/02_network"))
+board_leds = read(os.path.join(SRC, "target/linux/taurus/base-files/etc/board.d/01_leds"))
 dotconfig = read(os.path.join(SRC, ".config"))
 feeds = read(os.path.join(SRC, "feeds.conf.default"))
 realtek_mk = read(os.path.join(SRC, "package/kernel/mac80211/realtek.mk"))
 wireless = read(os.path.join(ASSETS, "files/etc/config/wireless"))
 ni_qm = read(os.path.join(
-    SRC, "target/linux/rtl9617c/files-6.18/drivers/net/ethernet/realtek/"
+    SRC, "target/linux/taurus/files-6.18/drivers/net/ethernet/realtek/"
          "rtl9617c/ni/ni_qm.c"))
 
 print("=== verify.py (PT1570-R10 / upstream official board) ===")
@@ -210,7 +210,7 @@ check("uptime_cs" in _btn_txt and "rtl9617c_lights_toggle.ts" in _btn_txt
 check("linux,code = <KEY_LIGHTS_TOGGLE>;" in dts
       and "linux,code = <KEY_RFKILL>;" in dts,
       "R10 上游按键键码 = 指示灯/无线（H10-CU 构建时对齐此项）")
-_rfkill = os.path.join(SRC, "target/linux/rtl9617c/base-files/etc/rc.button/rfkill")
+_rfkill = os.path.join(SRC, "target/linux/taurus/base-files/etc/rc.button/rfkill")
 check(os.path.isfile(_rfkill) and "wifi_rfkill_set" in read(_rfkill)
       and "wifi reload" in read(_rfkill),
       "上游 rfkill 是两板共用的 Wi-Fi 开关处理器")
@@ -261,7 +261,7 @@ check(read(os.path.join(SRC, "files/etc/config/wireless")) == wireless,
 
 # 13) exp 变体残留必须为零。
 check(not os.path.exists(os.path.join(
-    SRC, "target/linux/rtl9617c/dts/rtl9617c-pt1570-r10-rtw89.dts")),
+    SRC, "target/linux/taurus/dts/rtl9617c-pt1570-r10-rtw89.dts")),
     "exp DTS 未被注入")
 check("youhua_pt1570_r10_rtw89_exp" not in mk, "exp profile 不在 image/Makefile")
 check("youhua,pt1570-r10-rtw89-exp" not in plat, "exp board 不在 platform.sh")
@@ -274,12 +274,12 @@ check(not os.path.exists(os.path.join(
 
 # 14) PON OMCI nvmem 扩展（吸收 crysister 实现）。
 pon_dir = os.path.join(
-    SRC, "target/linux/rtl9617c/files-6.18/drivers/net/ethernet/"
+    SRC, "target/linux/taurus/files-6.18/drivers/net/ethernet/"
          "realtek/rtl9617c/pon")
 pon_h = read(os.path.join(pon_dir, "pon.h"))
 pon_main = read(os.path.join(pon_dir, "pon_main.c"))
 dts_txt = read(os.path.join(
-    SRC, "target/linux/rtl9617c/dts/rtl9617c-pt1570-r10-4ge.dts"))
+    SRC, "target/linux/taurus/dts/rtl9617c-pt1570-r10-4ge.dts"))
 for field in ("factory_vendor_id", "factory_oam_model", "factory_equipment_id",
               "factory_hardware_version", "factory_software_version",
               "factory_omcc_version"):
@@ -302,7 +302,7 @@ check("cryster/rtl9617c-packages.git" not in feeds,
 # 15) .config 断言（仅在 .config 非空时）。
 if dotconfig.strip():
     required = [
-        "CONFIG_TARGET_rtl9617c_generic_DEVICE_%s=y" % PROFILE,
+        "CONFIG_TARGET_taurus_generic_DEVICE_%s=y" % PROFILE,
         "CONFIG_PACKAGE_kmod-gpio-button-hotplug=y",
         "CONFIG_PACKAGE_kmod-rtw89-pci=y",
         "CONFIG_PACKAGE_kmod-rtw89-8852ce=y",

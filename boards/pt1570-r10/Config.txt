@@ -5,8 +5,8 @@
 # NO private rtl_ax_ap.ko；rtw89 走 mac80211 kmod + AP firmware 包。
 
 # ==================== 三机型统一软件基线 ====================
-CONFIG_TARGET_rtl9617c=y
-CONFIG_TARGET_rtl9617c_generic=y
+CONFIG_TARGET_taurus=y
+CONFIG_TARGET_taurus_generic=y
 CONFIG_TARGET_BOARD="rtl9617c"
 CONFIG_TARGET_SUBTARGET="generic"
 CONFIG_TARGET_ARCH_PACKAGES="aarch64_cortex-a53"

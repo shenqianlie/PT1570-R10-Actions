@@ -34,26 +34,26 @@ def read(path):
         return ""
 
 
-DTS_REL = "target/linux/rtl9617c/dts/rtl9617c-pt1570-h10-cu.dts"
+DTS_REL = "target/linux/taurus/dts/rtl9617c-pt1570-h10-cu.dts"
 COMPAT = "youhua,pt1570-h10-cu-2p5g"
 PROFILE = "youhua_pt1570_h10_cu_2p5g"
 
-cfg = read(SRC / "target/linux/rtl9617c/config-6.18")
+cfg = read(SRC / "target/linux/taurus/config-6.18")
 dotconfig = read(SRC / ".config")
-dtsi = read(SRC / "target/linux/rtl9617c/dts/rtk-taurus.dtsi")
+dtsi = read(SRC / "target/linux/taurus/dts/rtk-taurus.dtsi")
 dts = read(SRC / DTS_REL)   # 板级壳: compatible / keys / thermal / usb1
-H10_DTSI_REL = "target/linux/rtl9617c/dts/rtl9617c-pt1570-h10.dtsi"
+H10_DTSI_REL = "target/linux/taurus/dts/rtl9617c-pt1570-h10.dtsi"
 h10dtsi = read(SRC / H10_DTSI_REL)
 hw = dts + "\n" + h10dtsi   # 上游 7b7d607f 拆分后多数属性在 dtsi
-mk = read(SRC / "target/linux/rtl9617c/image/Makefile")
-plat = read(SRC / "target/linux/rtl9617c/base-files/lib/upgrade/platform.sh")
-board_net = read(SRC / "target/linux/rtl9617c/base-files/etc/board.d/02_network")
-board_leds = read(SRC / "target/linux/rtl9617c/base-files/etc/board.d/01_leds")
+mk = read(SRC / "target/linux/taurus/image/Makefile")
+plat = read(SRC / "target/linux/taurus/base-files/lib/upgrade/platform.sh")
+board_net = read(SRC / "target/linux/taurus/base-files/etc/board.d/02_network")
+board_leds = read(SRC / "target/linux/taurus/base-files/etc/board.d/01_leds")
 wireless = read(ASSETS / "files/etc/config/wireless")
 realtek_mk = read(SRC / "package/kernel/mac80211/realtek.mk")
-ni_qm = read(SRC / "target/linux/rtl9617c/files-6.18/drivers/net/ethernet/"
+ni_qm = read(SRC / "target/linux/taurus/files-6.18/drivers/net/ethernet/"
              "realtek/rtl9617c/ni/ni_qm.c")
-fw_dir = SRC / "target/linux/rtl9617c/embedded-firmware/rtw89"
+fw_dir = SRC / "target/linux/taurus/embedded-firmware/rtw89"
 
 print("=== verify.py (PT1570-H10-CU / upstream official board) ===")
 
@@ -213,7 +213,7 @@ check("netdev" in read(_led_init) and "ap_netdev_for_band" in read(_led_init),
       "pt1570-wifi-leds 使用 AP netdev + link/tx/rx（不依赖 phyXradio）")
 _btn_dir = SRC / "files/etc/rc.button"
 _lights = _btn_dir / "lights_toggle"
-_rfkill = SRC / "target/linux/rtl9617c/base-files/etc/rc.button/rfkill"
+_rfkill = SRC / "target/linux/taurus/base-files/etc/rc.button/rfkill"
 # 上游 H10-CU DTS 把两个按键写成 KEY_WPS_BUTTON/KEY_WLAN；构建时必须改成
 # 与用户提交的 R10 上游一致的 KEY_LIGHTS_TOGGLE/KEY_RFKILL。
 check("linux,code = <KEY_LIGHTS_TOGGLE>;" in dts
@@ -286,11 +286,11 @@ check("/sys/class/leds/*mdio:06*:blue:lan" in led and "sleep" in led,
       "LED 脚本会轮询等待 2.5G PHY LED sysfs 就绪")
 
 # 11b) PON OMCI nvmem 扩展（吸收 crysister 实现）。
-pon_h = read(SRC / "target/linux/rtl9617c/files-6.18/drivers/net/ethernet/"
+pon_h = read(SRC / "target/linux/taurus/files-6.18/drivers/net/ethernet/"
                    "realtek/rtl9617c/pon/pon.h")
-pon_main = read(SRC / "target/linux/rtl9617c/files-6.18/drivers/net/ethernet/"
+pon_main = read(SRC / "target/linux/taurus/files-6.18/drivers/net/ethernet/"
                      "realtek/rtl9617c/pon/pon_main.c")
-dts_txt = read(SRC / "target/linux/rtl9617c/dts/rtl9617c-pt1570-h10-cu.dts") + "\n" + h10dtsi
+dts_txt = read(SRC / "target/linux/taurus/dts/rtl9617c-pt1570-h10-cu.dts") + "\n" + h10dtsi
 for field in ("factory_vendor_id", "factory_oam_model", "factory_equipment_id",
               "factory_hardware_version", "factory_software_version",
               "factory_omcc_version"):
@@ -312,7 +312,7 @@ check("CONFIG_EXTRA_FIRMWARE=" in cfg and "regulatory.db" in cfg,
 for name in ("rtw8852c_fw.bin", "rtw8192xb_fw.bin"):
     check((fw_dir / name).is_file() and (fw_dir / name).stat().st_size > 0,
           "fallback firmware blob present: " + name)
-bf_fw = SRC / "target/linux/rtl9617c/base-files/lib/firmware"
+bf_fw = SRC / "target/linux/taurus/base-files/lib/firmware"
 for name in ("regulatory.db", "regulatory.db.p7s", "rtw89/rtw8852c_fw.bin"):
     check(not (bf_fw / name).exists(),
           "no base-files firmware conflict: " + name)
@@ -328,7 +328,7 @@ check(read(SRC / "files/etc/config/wireless") == wireless,
       "wireless overlay injected into source files/")
 
 # 14) exp 变体残留必须为零。
-check(not (SRC / "target/linux/rtl9617c/dts/rtl9617c-pt1570-h10-cu-rtw89.dts").exists(),
+check(not (SRC / "target/linux/taurus/dts/rtl9617c-pt1570-h10-cu-rtw89.dts").exists(),
       "exp DTS 未被注入")
 check("youhua_pt1570_h10_cu_rtw89_exp" not in mk, "exp profile 不在 image/Makefile")
 check("youhua,pt1570-h10-cu-rtw89-exp" not in plat, "exp board 不在 platform.sh")
@@ -338,7 +338,7 @@ check("youhua,pt1570-h10-cu-rtw89-exp" not in board_leds,
 # 15) .config 断言（仅在 .config 非空时）。
 if dotconfig.strip():
     required = [
-        "CONFIG_TARGET_rtl9617c_generic_DEVICE_%s=y" % PROFILE,
+        "CONFIG_TARGET_taurus_generic_DEVICE_%s=y" % PROFILE,
         "CONFIG_PACKAGE_kmod-gpio-button-hotplug=y",
         "CONFIG_PACKAGE_kmod-rtw89-pci=y",
         "CONFIG_PACKAGE_kmod-rtw89-8852ce=y",

@@ -15,10 +15,10 @@ set -e
 ASSETS="${ASSET_DIR:-$(cd "$(dirname "$0")/.." && pwd)}"
 REPO_ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"
 SRC="$(pwd)"
-DTS_DIR="$SRC/target/linux/rtl9617c/dts"
-IMG_DIR="$SRC/target/linux/rtl9617c/image"
-PLAT="$SRC/target/linux/rtl9617c/base-files/lib/upgrade/platform.sh"
-BOARD_D="$SRC/target/linux/rtl9617c/base-files/etc/board.d"
+DTS_DIR="$SRC/target/linux/taurus/dts"
+IMG_DIR="$SRC/target/linux/taurus/image"
+PLAT="$SRC/target/linux/taurus/base-files/lib/upgrade/platform.sh"
+BOARD_D="$SRC/target/linux/taurus/base-files/etc/board.d"
 RTL_DIR="$SRC/package/kernel/mac80211/patches/rtl"
 DTS="$DTS_DIR/rtl9617c-pt1570-r10-4ge.dts"
 COMPAT='youhua,pt1570-r10-4ge'
@@ -90,7 +90,7 @@ grep -q 'pe-atu-shadow@fc00000' "$DTS" && grep -q '0x1fc00000' "$DTS" \
   || { echo "ERROR: 官方 DTS 缺 pe-atu-shadow no-map（WFO ATU 窗口会踩 Linux 内存）" >&2; exit 1; }
 grep -q 'realtek,wifi-wfo-radios = <2>;' "$DTS" \
   || { echo "ERROR: 官方 DTS &ni 缺 realtek,wifi-wfo-radios = <2>（NI/WFO 布局不一致 → 有线负载死机）" >&2; exit 1; }
-NI_QM="$SRC/target/linux/rtl9617c/files-6.18/drivers/net/ethernet/realtek/rtl9617c/ni/ni_qm.c"
+NI_QM="$SRC/target/linux/taurus/files-6.18/drivers/net/ethernet/realtek/rtl9617c/ni/ni_qm.c"
 [ -f "$NI_QM" ] || { echo "ERROR: ni_qm.c not found at $NI_QM" >&2; exit 1; }
 grep -q 'realtek,wifi-wfo-radios' "$NI_QM" \
   || { echo "ERROR: 上游 ni_qm.c 未使用 DT gate（baseline 早于 342e346caa）" >&2; exit 1; }
@@ -147,7 +147,7 @@ echo "  OK   官方 DTS 关键属性齐备（PERST#/rfe/XTAL/WFO/thermal/网口�
 # 只改 DTS 不够 —— 驱动侧必须同步加 sysfs 属性，否则 cell 定义了也没人读。
 PON_PATCH="$REPO_ROOT/scripts/patch-pon-omci-nvmem.py"
 [ -f "$PON_PATCH" ] || { echo "ERROR: patch-pon-omci-nvmem.py missing: $PON_PATCH" >&2; exit 1; }
-python3 "$PON_PATCH" "$SRC" "target/linux/rtl9617c/dts/rtl9617c-pt1570-r10-4ge.dts" \
+python3 "$PON_PATCH" "$SRC" "target/linux/taurus/dts/rtl9617c-pt1570-r10-4ge.dts" \
   || { echo "ERROR: PON OMCI nvmem patch failed" >&2; exit 1; }
 
 # --- 2c) 恢复 2.4G / 5G WiFi 面板灯（DT 驱动的 rtw89 AP LED） ---
@@ -157,7 +157,7 @@ python3 "$PON_PATCH" "$SRC" "target/linux/rtl9617c/dts/rtl9617c-pt1570-r10-4ge.d
 # default-trigger 绑 phy0radio/phy1radio），并注入 sysfs trigger 兜底脚本。
 WLAN_PATCH="$REPO_ROOT/scripts/patch-wifi-led-gpios.py"
 [ -f "$WLAN_PATCH" ] || { echo "ERROR: patch-wifi-led-gpios.py missing: $WLAN_PATCH" >&2; exit 1; }
-python3 "$WLAN_PATCH" "$SRC" "target/linux/rtl9617c/dts/rtl9617c-pt1570-r10-4ge.dts" \
+python3 "$WLAN_PATCH" "$SRC" "target/linux/taurus/dts/rtl9617c-pt1570-r10-4ge.dts" \
   || { echo "ERROR: WiFi LED GPIO patch failed" >&2; exit 1; }
 mkdir -p "$SRC/files/etc/init.d"
 COMMON_WIFI_LED="$REPO_ROOT/scripts/files-common/etc/init.d/pt1570-wifi-leds"
@@ -173,7 +173,7 @@ echo "  injected WiFi LED DTS nodes (GPIO8 active-low) + shared pt1570-wifi-leds
 # gpio3:3 = KEY_RFKILL -> 事件名 "rfkill"，由上游处理器负责 Wi-Fi 开关，
 # 本仓库不劫持它、也不注入额外 WPS 处理器。H10-CU 的 wlan 键也软链到同一个
 # 上游 rfkill，保证两板 WiFi 键行为一致。
-RFKILL="$SRC/target/linux/rtl9617c/base-files/etc/rc.button/rfkill"
+RFKILL="$SRC/target/linux/taurus/base-files/etc/rc.button/rfkill"
 [ -f "$RFKILL" ] || { echo "ERROR: 上游 rfkill 处理器缺失：$RFKILL" >&2; exit 1; }
 grep -q 'wifi_rfkill_set' "$RFKILL" && grep -q 'wifi reload' "$RFKILL" \
   || { echo "ERROR: 上游 rfkill 处理器不是 WiFi 开关实现" >&2; exit 1; }

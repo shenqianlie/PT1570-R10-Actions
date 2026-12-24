@@ -287,11 +287,11 @@ jobs:
           set -e
           rm -f .config
           cat "$CONFIG_FILE" >> .config
-          echo "CONFIG_TARGET_rtl9617c_generic_DEVICE_${PROFILE}=y" >> .config
+          echo "CONFIG_TARGET_taurus_generic_DEVICE_${PROFILE}=y" >> .config
           sed -i 's|^CONFIG_PACKAGE_uboot-envtools=y|# CONFIG_PACKAGE_uboot-envtools is not set|' .config
           make defconfig
           cat "$CONFIG_FILE" >> .config
-          echo "CONFIG_TARGET_rtl9617c_generic_DEVICE_${PROFILE}=y" >> .config
+          echo "CONFIG_TARGET_taurus_generic_DEVICE_${PROFILE}=y" >> .config
           make defconfig
           for sym in wpad-openssl hostapd-common iw wireless-tools \
                      rtl9617c-pon-control luci-app-rtl9617c-pon luci-app-rtl9617c-pe luci-ssl uhttpd \
@@ -309,7 +309,7 @@ jobs:
             fi
           done
           make defconfig
-          grep -q "^CONFIG_TARGET_rtl9617c_generic_DEVICE_${PROFILE}=y$" .config \
+          grep -q "^CONFIG_TARGET_taurus_generic_DEVICE_${PROFILE}=y$" .config \
             || { echo "ERROR: profile $PROFILE not enabled" >&2; exit 1; }
           for sym in wpad-openssl hostapd-common iw fitblk rtl9617c-pon-control luci-app-rtl9617c-pe \
                      luci-app-rtl9617c-qos-v2 tc-tiny kmod-nft-fullcone kmod-rtl9617c-wfo \
@@ -332,7 +332,7 @@ jobs:
             || { echo "ERROR: uboot-envtools must be off" >&2; exit 1; }
           grep -qE '^CONFIG_PACKAGE_.*rtl.ax.ap.*=y$' .config \
             && { echo "ERROR: private rtl_ax_ap selected" >&2; exit 1; } || true
-          grep -q '^CONFIG_UIMAGE_FIT_BLK=y$' target/linux/rtl9617c/config-6.18 \
+          grep -q '^CONFIG_UIMAGE_FIT_BLK=y$' target/linux/taurus/config-6.18 \
             || { echo "ERROR: CONFIG_UIMAGE_FIT_BLK missing" >&2; exit 1; }
           cp .config "$GITHUB_WORKSPACE/Config-final.txt"
 
@@ -430,14 +430,14 @@ jobs:
               exit 1
             fi
           fi
-          echo "=== bin/targets/rtl9617c/generic/ ==="
-          ls -lah bin/targets/rtl9617c/generic/ 2>&1 || true
-          ITB=$(ls bin/targets/rtl9617c/generic/*sysupgrade.itb 2>/dev/null | head -1)
+          echo "=== bin/targets/taurus/generic/ ==="
+          ls -lah bin/targets/taurus/generic/ 2>&1 || true
+          ITB=$(ls bin/targets/taurus/generic/*sysupgrade.itb 2>/dev/null | head -1)
           [ -n "$ITB" ] || { echo "ERROR: sysupgrade.itb not produced" >&2; exit 1; }
           cp "$ITB" "$GITHUB_WORKSPACE/artifact/${BOARD}-sysupgrade.itb"
 
           # ---- apk repository keys: both OpenWrt snapshot and ImmortalWrt ----
-          ROOT=$(ls -d build_dir/target-*/root-rtl9617c* 2>/dev/null | head -1)
+          ROOT=$(ls -d build_dir/target-*/root-taurus* 2>/dev/null | head -1)
           bash "$GITHUB_WORKSPACE/scripts/wf-verify-image.sh" "$ROOT"
           [ -n "$ROOT" ] || { echo "ERROR: rootfs dir not found for apk key check" >&2; exit 1; }
           for k in openwrt-snapshots.pem immortalwrt-25.12.pem openwrt-25.12.pem; do
