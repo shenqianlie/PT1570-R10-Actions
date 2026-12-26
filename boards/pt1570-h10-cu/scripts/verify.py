@@ -213,6 +213,7 @@ check("gpios = <&gpio_bank3 7 GPIO_ACTIVE_LOW>;" in dts
 check(not (SRC / "files/etc/rc.button/wps").exists()
       and not (SRC / "files/etc/rc.button/wlan").exists(),
       "键码修正后不再注入 wps/wlan 兼容软链")
+_rfkill = SRC / "target/linux/taurus/base-files/etc/rc.button/rfkill"
 check(_rfkill.is_file() and "wifi_rfkill_set" in read(_rfkill)
       and "wifi reload" in read(_rfkill),
       "上游 rfkill 是两板共用的 Wi-Fi 开关处理器")
