@@ -181,8 +181,7 @@ for lbl, trig in (("LED_WLAN_5G", "phy1radio"), ("LED_WLAN_2G", "phy0radio")):
     check(i >= 0, "官方 DTS 含 WiFi LED " + lbl)
     check("reg = <8>" in blk and "active-low" in blk,
           "%s 绑 GPIO8 active-low" % lbl)
-    # 上游 PR#25 官方 DTS 的 led@8 无 default-trigger；130 补丁不读该属性，
-    # trigger 由 init.d/pt1570-wifi-leds 运行时绑 netdev。仅显式声明时校验值。
+    # 上游 PR#25 官方 DTS 的 led@8 无 default-trigger；仅显式声明时校验值。
     if 'linux,default-trigger' in blk:
         check('linux,default-trigger = "%s"' % trig in blk,
               "%s default-trigger = %s（若声明）" % (lbl, trig))
@@ -203,19 +202,6 @@ check('label = "LED_WLAN_5G"' in dts and 'label = "LED_WLAN_2G"' in dts,
       "WiFi LED 节点来自板级 cu.dts（上游官方）")
 check('label = "LED_WLAN_5G"' not in h10dtsi and 'label = "LED_WLAN_2G"' not in h10dtsi,
       "共享 dtsi 无重复 WiFi LED 节点")
-_common = ROOT / "scripts/files-common"
-_led_init = os.path.join(SRC, "files/etc/init.d/pt1570-wifi-leds")
-check((_common / "etc/init.d/pt1570-wifi-leds").is_file(),
-      "pt1570-wifi-leds 仅有共享单一事实源")
-check(os.path.isfile(_led_init) and "LED_WLAN_5G" in read(_led_init),
-      "pt1570-wifi-leds trigger 兜底脚本已注入 rootfs")
-check("netdev" in read(_led_init) and "ap_netdev_for_band" in read(_led_init),
-      "pt1570-wifi-leds 使用 AP netdev + link/tx/rx（不依赖 phyXradio）")
-_btn_dir = SRC / "files/etc/rc.button"
-_lights = _btn_dir / "lights_toggle"
-_rfkill = SRC / "target/linux/taurus/base-files/etc/rc.button/rfkill"
-# 上游 H10-CU DTS 把两个按键写成 KEY_WPS_BUTTON/KEY_WLAN；构建时必须改成
-# 与用户提交的 R10 上游一致的 KEY_LIGHTS_TOGGLE/KEY_RFKILL。
 check("linux,code = <KEY_LIGHTS_TOGGLE>;" in dts
       and "linux,code = <KEY_RFKILL>;" in dts,
       "H10-CU DTS 按键键码与 R10 一致（指示灯/无线）")
@@ -224,25 +210,11 @@ check("KEY_WPS_BUTTON" not in dts and "KEY_WLAN" not in dts,
 check("gpios = <&gpio_bank3 7 GPIO_ACTIVE_LOW>;" in dts
       and "gpios = <&gpio_bank3 3 GPIO_ACTIVE_LOW>;" in dts,
       "H10-CU 按键 GPIO 3:7 / 3:3 与 R10 一致")
-check((_common / "etc/rc.button/lights_toggle").is_file()
-      and not (_common / "etc/rc.button/wlan").exists(),
-      "灯键仅有共享单一事实源，不再保留本地 WPS 处理器副本")
-check(_lights.is_file(), "rc.button/lights_toggle 已注入 rootfs")
 check(not (_btn_dir / "wps").exists() and not (_btn_dir / "wlan").exists(),
       "键码修正后不再注入 wps/wlan 兼容软链")
 check(_rfkill.is_file() and "wifi_rfkill_set" in read(_rfkill)
       and "wifi reload" in read(_rfkill),
       "上游 rfkill 是两板共用的 Wi-Fi 开关处理器")
-_lights_txt = read(_lights)
-check("LED" in _lights_txt and "pt1570-wifi-leds apply" in _lights_txt
-      and "/etc/rc.wps" not in _lights_txt,
-      "灯键处理器不调用 WPS，恢复分支重绑 WiFi 灯")
-check("restore_phy_leds" in _lights_txt,
-      "灯键含 restore_phy_leds")
-check("uptime_cs" in _lights_txt and "rtl9617c_lights_toggle.ts" in _lights_txt
-      and "bounce ignored" in _lights_txt,
-      "灯键融合上游 150cs 防抖（双写时间戳）")
-
 # 8) factory 校准单元。
 check("wifi-calibration@2000" in hw and "wifi-calibration@3000" in hw,
       "官方 DTS 校准偏移 0x2000/0x3000")
@@ -251,71 +223,12 @@ check(hw.count("nvmem-cells = <&wifi_cal_") >= 2,
 check('volname = "factory"' in hw, "官方 DTS factory UBI volume")
 
 # 9) profile 包卫生 + 官方包完整性。
-for pkg in ("tc", "mtr", "conntrack-tools", "wpad-mbedtls"):
+for pkg in ("wpad-mbedtls",):
     check((" %s " % pkg) not in mk and ("\t%s " % pkg) not in mk,
           "profile 已剥离不可用/冲突包: " + pkg)
 check("kmod-rtl9617c-wfo" in mk, "官方 profile 含 kmod-rtl9617c-wfo")
 check("kmod-rtw89-8852ce" in mk and "kmod-rtw89-8192xbe" in mk,
       "官方 profile 含 rtw89 双卡 kmod")
-
-# 10) 共享 140 iFEM 补丁（个性化保留项）。
-shared_patch = ASSETS / "../../scripts/patches-shared/140-wifi-rtw89-8192xb-ifem-txpwr-limit.patch"
-check(shared_patch.is_file(),
-      "canonical shared 140 patch exists in scripts/patches-shared")
-txpwr_fix = read(SRC / "package/kernel/mac80211/patches/rtl" /
-                 "140-wifi-rtw89-8192xb-ifem-txpwr-limit.patch")
-check("rtw89_is_8192xb_ifem" in txpwr_fix
-      and "rtw89_ap_fw_use_byr_txpwr" in txpwr_fix
-      and "rtw89_core_set_chip_txpwr(rtwdev);" not in txpwr_fix,
-      "shared patch 140 injected (new 131 baseline, no start_ap re-apply hack)")
-
-# 11) 2.5G PHY 灯覆盖脚本（个性化保留项）。
-# 2026-12-07：从 uci-defaults 挪到 init.d。run107 实机验证 uci-defaults 阶段
-# mdio:06 尚未 probe，LED sysfs 不存在 → 探测失败后脚本被静默删除。
-led_src = SRC / "files/etc/init.d/pt1570-h10-cu-leds"
-check(led_src.is_file(), "init.d/pt1570-h10-cu-leds injected into rootfs files/")
-check(not (SRC / "files/etc/uci-defaults/93-pt1570-h10-cu-leds").exists(),
-      "旧的 uci-defaults/93-pt1570-h10-cu-leds 已移除")
-led = read(led_src)
-check(COMPAT in led, "LED 脚本匹配官方 board_name " + COMPAT)
-check("netdev" in led and "lan1" in led,
-      "LED 脚本把 2.5G PHY 灯绑到 lan1 的 netdev trigger")
-check("USE_PROCD=1" in led and "START=95" in led,
-      "LED 脚本是 procd oneshot（START=95）")
-check("/sys/class/leds/*mdio:06*:blue:lan" in led and "sleep" in led,
-      "LED 脚本会轮询等待 2.5G PHY LED sysfs 就绪")
-
-# 11b) PON OMCI nvmem 扩展（吸收 crysister 实现）。
-pon_h = read(SRC / "target/linux/taurus/files-6.18/drivers/net/ethernet/"
-                   "realtek/rtl9617c/pon/pon.h")
-pon_main = read(SRC / "target/linux/taurus/files-6.18/drivers/net/ethernet/"
-                     "realtek/rtl9617c/pon/pon_main.c")
-dts_txt = read(SRC / "target/linux/taurus/dts/rtl9617c-pt1570-h10-cu.dts") + "\n" + h10dtsi
-for field in ("factory_vendor_id", "factory_oam_model", "factory_equipment_id",
-              "factory_hardware_version", "factory_software_version",
-              "factory_omcc_version"):
-    check(field in pon_h and field in pon_main,
-          "PON 驱动含字段/sysfs 属性 " + field)
-for cell in ("pon-vendor-id", "oam-model", "equipment-id",
-             "hardware-version", "software-version", "omcc-version"):
-    check(cell in dts_txt, "DTS 声明 nvmem cell " + cell)
-check("rtl_pon_factory_serial(" not in pon_main,
-      "旧的 rtl_pon_factory_serial() 已替换为通用读取函数")
-check("rtl_pon_factory_optional_string" in pon_main,
-      "可选 cell 缺失时不致命（optional 读取）")
-
-# 12) 内核内嵌固件 + regulatory.db（rootfs 挂载前必须可用）。
-check('CONFIG_EXTRA_FIRMWARE="rtw89/rtw8852c_fw.bin' in cfg,
-      "rtw89 fallback firmware baked into kernel")
-check("CONFIG_EXTRA_FIRMWARE=" in cfg and "regulatory.db" in cfg,
-      "regulatory.db baked into kernel")
-for name in ("rtw8852c_fw.bin", "rtw8192xb_fw.bin"):
-    check((fw_dir / name).is_file() and (fw_dir / name).stat().st_size > 0,
-          "fallback firmware blob present: " + name)
-bf_fw = SRC / "target/linux/taurus/base-files/lib/firmware"
-for name in ("regulatory.db", "regulatory.db.p7s", "rtw89/rtw8852c_fw.bin"):
-    check(not (bf_fw / name).exists(),
-          "no base-files firmware conflict: " + name)
 
 # 13) 预置 wireless overlay（个性化保留项）。
 check("option channel '36'" in wireless and "option htmode 'HE160'" in wireless,
@@ -346,8 +259,6 @@ if dotconfig.strip():
         "CONFIG_PACKAGE_kmod-rtl9617c-wfo=y",
         "CONFIG_PACKAGE_rtl8852ce-ap-firmware=y",
         "CONFIG_PACKAGE_rtl8192xbe-ap-firmware=y",
-        "CONFIG_DRIVER_11AC_SUPPORT=y",
-        "CONFIG_DRIVER_11AX_SUPPORT=y",
         "CONFIG_PACKAGE_wpad-openssl=y",
         "CONFIG_PACKAGE_hostapd-common=y",
         "CONFIG_PACKAGE_wifi-scripts=y",

@@ -38,27 +38,12 @@ else
   echo "  OK   re-added kenzok8 feed (rolling HEAD) for luci-theme-argon"
 fi
 
-echo "STEP: ensure rtp2httpd feed (IPTV v2 WITH_RTP2HTTPD dependency)"
-# luci-app-rtl9617c-iptv-v2's WITH_RTP2HTTPD suboption needs the rtp2httpd
-# package, which upstream feeds do not provide. Provide it as a single-package
-# src-link feed (vendored from immortalwrt/packages@aac448d2, PKG_HASH pinned)
-# to avoid pulling the whole immortalwrt/packages tree and its symbol clashes.
-IPTV_FEED="$GITHUB_WORKSPACE/feeds/iptvextra"
-[ -f "$IPTV_FEED/rtp2httpd/Makefile" ] \
-  || { echo "::error::missing vendored rtp2httpd feed at $IPTV_FEED"; exit 1; }
-if ! grep -q '^src-link iptvextra ' feeds.conf.default; then
-  echo "src-link iptvextra $IPTV_FEED" >> feeds.conf.default
-fi
 echo "STEP: feeds update -a"
 ./scripts/feeds update -a
 echo "STEP: verify luci-theme-argon feed package present"
 [ -d feeds/kenzok8/luci-theme-argon ] \
   || { echo "::error::kenzok8 feed 缺 luci-theme-argon，固件将无 Argon 主题"; exit 1; }
 echo "  OK   luci-theme-argon package found in feeds/kenzok8"
-echo "STEP: verify rtp2httpd feed package present"
-[ -f feeds/iptvextra/rtp2httpd/Makefile ] \
-  || { echo "::error::iptvextra feed 缺 rtp2httpd，IPTV v2 将无 Web 播放器"; exit 1; }
-echo "  OK   rtp2httpd package found in feeds/iptvextra"
 echo "STEP: drop unused video feed"
 # PT15xx profiles never use the video feed. Keeping it made `make defconfig`
 # emit qt5/qt6 recursive-dependency errors on every build (run#60).
@@ -80,38 +65,6 @@ else
 fi
 echo "STEP: feeds install -a"
 ./scripts/feeds install -a
-
-echo "STEP: pin pon-control Rust toolchain to rustup (r16 CI E0463 fix v3)"
-# crysister/rtl9617c-pon-control r16 (fc9d502f) bug: RTL9617C_CARGO?= is a
-# recursive variable — at parse time it resolves to rustup (~/.cargo), so
-# PKG_BUILD_DEPENDS:=rust/host is skipped; at compile time staging cargo exists
-# so RUSTC resolves to staging rustc which has NO aarch64-unknown-linux-musl std,
-# while rustup target add installs into ~/.rustup -> error[E0463] core crate.
-# CI runner rustup already has the musl target. Pin CARGO/RUSTC to rustup with
-# := (immediate) to override the recursive ?=; USE_HOST_RUST:=0 to avoid the
-# targetless rust/host.
-# IMPORTANT(v3): DO NOT pin RTL9617C_CARGO_HOME here. Upstream line 10 uses a
-# recursive ?= that resolves DL_DIR correctly at Build/Compile time; pinning it
-# at the top (before include rules.mk) made DL_DIR empty -> mkdir -p "/cargo"
-# -> Permission denied (v2 failure). Leave CARGO_HOME to upstream.
-PON_MK="feeds/rtl9617c/rtl9617c-pon-control/Makefile"
-if [ -f "$PON_MK" ]; then
-  # Clean every historical pin, then inject only the two necessary := pins.
-  sed -i '/^RTL9617C_USE_HOST_RUST:=/d; /^RTL9617C_CARGO:=/d; /^RTL9617C_CARGO_HOME:=/d' "$PON_MK"
-  sed -i '1i RTL9617C_USE_HOST_RUST:=0' "$PON_MK"
-  sed -i '1i RTL9617C_CARGO:=$(HOME)/.cargo/bin/cargo' "$PON_MK"
-  # Assert pins present and NO hardcoded CARGO_HOME pin.
-  grep -q '^RTL9617C_CARGO:=$(HOME)/.cargo/bin/cargo' "$PON_MK" \
-    && grep -q '^RTL9617C_USE_HOST_RUST:=0' "$PON_MK" \
-    && ! grep -q '^RTL9617C_CARGO_HOME:=' "$PON_MK" \
-    || { echo "::error::pon-control rustup toolchain pin failed"; exit 1; }
-  # Sanity: rustup rustc must exist at ~/.cargo/bin/rustc.
-  [ -x "$HOME/.cargo/bin/rustc" ] \
-    || { echo "::error::rustup rustc not found at ~/.cargo/bin/rustc"; exit 1; }
-  echo "  OK   pon-control: pinned CARGO/RUSTC to rustup, CARGO_HOME left to upstream"
-else
-  echo "::warning::pon-control Makefile not found (older baseline); skip rust fixup"
-fi
 
 echo "STEP: reconcile IPTV v2 msd_lite dep (vendored since crysister 34d9e77)"
 # crysister/rtl9617c-packages 34d9e77 (2026-12-18) vendors msd_lite + rtp2httpd
@@ -137,7 +90,7 @@ if [ -f "$IPTV_MK" ]; then
   fi
   grep -q 'rtl9617c-iptv-msd' "$IPTV_MK" \
     || { echo "::error::IPTV v2 丢了内置 msd 依赖"; exit 1; }
-  echo "  OK   IPTV v2 依赖校验通过（保留 rtl9617c-iptv-msd/rtp2httpd/udpxy）"
+  echo "  OK   IPTV v2 依赖校验通过（保留 rtl9617c-iptv-msd）"
 else
   echo "::warning::IPTV v2 Makefile not found; skip msd_lite dep fixup"
 fi

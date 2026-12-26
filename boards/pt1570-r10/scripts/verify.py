@@ -174,8 +174,7 @@ for lbl, trig in (("LED_WLAN_5G", "phy1radio"), ("LED_WLAN_2G", "phy0radio")):
     check(i >= 0, "官方 DTS 含 WiFi LED " + lbl)
     check("reg = <8>" in blk and "active-low" in blk,
           "%s 绑 GPIO8 active-low" % lbl)
-    # 上游 PR#25 官方 DTS 的 led@8 无 default-trigger；130 补丁不读该属性，
-    # trigger 由 init.d/pt1570-wifi-leds 运行时绑 netdev。仅显式声明时校验值。
+    # 上游 PR#25 官方 DTS 的 led@8 无 default-trigger；仅显式声明时校验值。
     if 'linux,default-trigger' in blk:
         check('linux,default-trigger = "%s"' % trig in blk,
               "%s default-trigger = %s（若声明）" % (lbl, trig))
@@ -187,26 +186,6 @@ _w5 = dts.find('label = "LED_WLAN_5G"')
 _w2 = dts.find('label = "LED_WLAN_2G"')
 check(_p0 >= 0 and _p1 > _p0 and _p0 < _w5 < _p1 < _w2,
       "WiFi LED 位于两个 PCIe wifi 节点（5G in pcie0, 2.4G in pcie1）")
-_common = ROOT / "scripts/files-common"
-_led_init = os.path.join(SRC, "files/etc/init.d/pt1570-wifi-leds")
-check((_common / "etc/init.d/pt1570-wifi-leds").is_file(),
-      "pt1570-wifi-leds 仅有共享单一事实源")
-check(os.path.isfile(_led_init) and "LED_WLAN_5G" in read(_led_init),
-      "pt1570-wifi-leds trigger 兜底脚本已注入 rootfs")
-check("netdev" in read(_led_init) and "ap_netdev_for_band" in read(_led_init),
-      "pt1570-wifi-leds 使用 AP netdev + link/tx/rx（不依赖 phyXradio）")
-_btn = SRC / "files/etc/rc.button/lights_toggle"
-check((_common / "etc/rc.button/lights_toggle").is_file(),
-      "lights_toggle 仅有共享单一事实源")
-check(_btn.is_file(), "rc.button/lights_toggle 已注入 rootfs")
-_btn_txt = read(_btn)
-check("pt1570-wifi-leds apply" in _btn_txt and "/etc/rc.wps" not in _btn_txt,
-      "灯键只切灯、恢复分支重绑 WiFi 灯，不调用 WPS")
-check("restore_phy_leds" in _btn_txt,
-      "灯键含 restore_phy_leds")
-check("uptime_cs" in _btn_txt and "rtl9617c_lights_toggle.ts" in _btn_txt
-      and "bounce ignored" in _btn_txt,
-      "灯键融合上游 150cs 防抖（双写时间戳）")
 check("linux,code = <KEY_LIGHTS_TOGGLE>;" in dts
       and "linux,code = <KEY_RFKILL>;" in dts,
       "R10 上游按键键码 = 指示灯/无线（H10-CU 构建时对齐此项）")
@@ -230,24 +209,12 @@ check(dts.count("nvmem-cells = <&wifi_cal_") >= 2,
 check('volname = "factory"' in dts, "官方 DTS factory UBI volume")
 
 # 10) profile 包卫生 + 官方包完整性。
-for pkg in ("tc", "mtr", "conntrack-tools", "wpad-mbedtls"):
+for pkg in ("wpad-mbedtls",):
     check((" %s " % pkg) not in mk and ("\t%s " % pkg) not in mk,
           "profile 已剥离不可用/冲突包: " + pkg)
 check("kmod-rtl9617c-wfo" in mk, "官方 profile 含 kmod-rtl9617c-wfo")
 check("kmod-rtw89-8852ce" in mk and "kmod-rtw89-8192xbe" in mk,
       "官方 profile 含 rtw89 双卡 kmod")
-
-# 11) 共享 140 iFEM 补丁（个性化保留项）。
-canonical = os.path.join(ASSETS, "..", "..", "scripts", "patches-shared",
-                         "140-wifi-rtw89-8192xb-ifem-txpwr-limit.patch")
-check(os.path.isfile(canonical),
-      "canonical shared 140 patch exists in scripts/patches-shared")
-txpwr_fix = read(os.path.join(SRC, "package/kernel/mac80211/patches/rtl",
-                              "140-wifi-rtw89-8192xb-ifem-txpwr-limit.patch"))
-check("rtw89_is_8192xb_ifem" in txpwr_fix
-      and "rtw89_ap_fw_use_byr_txpwr" in txpwr_fix
-      and "rtw89_core_set_chip_txpwr(rtwdev);" not in txpwr_fix,
-      "shared patch 140 injected (new 131 baseline, no start_ap re-apply hack)")
 
 # 12) 预置 wireless overlay（个性化保留项）。
 check("option channel '36'" in wireless and "option htmode 'HE160'" in wireless,
@@ -271,27 +238,6 @@ check(not os.path.exists(os.path.join(
 check(not os.path.exists(os.path.join(
     SRC, "files/etc/init.d/pt1570-usb-vbus")),
     "pt1570-usb-vbus 未进镜像（官方 DTS usb-vbus-gpios 已覆盖）")
-
-# 14) PON OMCI nvmem 扩展（吸收 crysister 实现）。
-pon_dir = os.path.join(
-    SRC, "target/linux/taurus/files-6.18/drivers/net/ethernet/"
-         "realtek/rtl9617c/pon")
-pon_h = read(os.path.join(pon_dir, "pon.h"))
-pon_main = read(os.path.join(pon_dir, "pon_main.c"))
-dts_txt = read(os.path.join(
-    SRC, "target/linux/taurus/dts/rtl9617c-pt1570-r10-4ge.dts"))
-for field in ("factory_vendor_id", "factory_oam_model", "factory_equipment_id",
-              "factory_hardware_version", "factory_software_version",
-              "factory_omcc_version"):
-    check(field in pon_h and field in pon_main,
-          "PON 驱动含字段/sysfs 属性 " + field)
-for cell in ("pon-vendor-id", "oam-model", "equipment-id",
-             "hardware-version", "software-version", "omcc-version"):
-    check(cell in dts_txt, "DTS 声明 nvmem cell " + cell)
-check("rtl_pon_factory_serial(" not in pon_main,
-      "旧的 rtl_pon_factory_serial() 已替换为通用读取函数")
-check("rtl_pon_factory_optional_string" in pon_main,
-      "可选 cell 缺失时不致命（optional 读取）")
 
 # 15) 上游 feeds.conf.default 拼写修正（显式 SHA 回退时的兼容层）。
 check("crysister/rtl9617c-packages.git" in feeds,

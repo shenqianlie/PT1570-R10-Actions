@@ -8,11 +8,8 @@
 # （rtl9617c-pt1570-h10-cu.dts + youhua_pt1570_h10_cu_2p5g，
 #  compatible = youhua,pt1570-h10-cu-2p5g）。本脚本只做：
 #   1) 硬断言上游官方资产覆盖了 exp 变体里所有关键点（缺一 fail fast）；
-#   2) 注入仍需保留的个性化资产：apk 公钥、预置 wireless、共享 140 补丁、
-#      93-pt1570-h10-cu-leds（2.5G PHY 灯覆盖，官方刻意不绑 trigger）；
-#   3) 内核内嵌 rtw89 固件 / regulatory.db（直接取上游 rtw89-ap-firmware
-#      包的 0.27.112 blob，不再注入仓库内旧固件副本；rootfs 挂载前可用）；
-#   4) profile 包卫生：剥离与本仓库基线冲突/不可用的包。
+#   2) 注入仍需保留的个性化资产：apk 公钥、预置 wireless；
+#   3) profile 包卫生：剥离与本仓库基线冲突的包。
 set -e
 
 ASSETS="${ASSET_DIR:-$(cd "$(dirname "$0")/.." && pwd)}"
@@ -117,7 +114,7 @@ grep -q 'phy-mode = "2500base-x"' "$DT_ALL" \
   || { echo "ERROR: 官方 DTS 缺 port@6 2500base-x（2.5G 口）" >&2; exit 1; }
 # 2f) 面板灯：上游 PR#25（3208b1c）已把 LED_EPHY0 扶正为 2.5G 面板灯
 #     （gpio_bank0 4 ACTIVE_LOW，01_leds 绑 lan1）；RJ45 口内灯仍由 RTL8221B
-#     PHY LED engine 驱动（init.d/pt1570-h10-cu-leds）。两者是不同物理灯，
+#     PHY LED engine 驱动（上游）。两者是不同物理灯，
 #     面板灯 = GPIO EPHY0，jack lamp = PHY engine，不冲突。
 grep -q 'label = "LED_EPHY0"' "$DT_ALL" \
   && grep -q 'gpios = <&gpio_bank0 4 GPIO_ACTIVE_LOW>' "$DT_ALL" \
@@ -134,178 +131,46 @@ grep -q 'wifi-calibration@2000' "$DT_ALL" && grep -q 'wifi-calibration@3000' "$D
   || { echo "ERROR: 官方 DTS WiFi 节点未绑定校准 nvmem cell" >&2; exit 1; }
 echo "  OK   官方 DTS 关键属性齐备（PERST#/rfe/XTAL/WFO/2.5G/灯/thermal/校准）"
 
-# --- 2b) 吸收 crysister 的 PON OMCI nvmem 扩展（6 个出厂字符串 cell） ---
-# 上游 pon_main.c 只读 pon-serial / base-mac；crysister 的实现额外暴露
-# pon-vendor-id / oam-model / equipment-id / hardware-version /
-# software-version / omcc-version（运营商下发的 OMCI 身份信息）。
-# 只改 DTS 不够 —— 驱动侧必须同步加 sysfs 属性，否则 cell 定义了也没人读。
-PON_PATCH="$REPO_ROOT/scripts/patch-pon-omci-nvmem.py"
-[ -f "$PON_PATCH" ] || { echo "ERROR: patch-pon-omci-nvmem.py missing: $PON_PATCH" >&2; exit 1; }
-python3 "$PON_PATCH" "$SRC" "target/linux/taurus/dts/rtl9617c-pt1570-h10.dtsi" \
-  || { echo "ERROR: PON OMCI nvmem patch failed" >&2; exit 1; }
-
 # --- 2c) 2.4G / 5G WiFi 面板灯：上游 3208b1c+ 已把 LED 节点移到板级 cu.dts ---
 # 上游 ea14dde6 在 rtl9617c-pt1570-h10-cu.dts 的 &wifi5g/&wifi2g 下注册
 # LED_WLAN_5G/2G（GPIO8 active-low）。本仓库不再往共享 dtsi 插节点，
-# 否则 cu.dts include dtsi 后会出现同名 label 双重定义。这里只做硬断言 +
-# 注入运行时 trigger 兜底脚本（130 补丁用 led_classdev_register_ext 不读 trigger）。
+# 否则 cu.dts include dtsi 后会出现同名 label 双重定义。这里只做硬断言，
+# 不注入任何运行时灯脚本。
 for led in LED_WLAN_5G LED_WLAN_2G; do
   grep -q "label = \"$led\"" "$DTS" \
     || { echo "ERROR: 官方 cu.dts 缺 WiFi LED $led（上游基线过旧？）" >&2; exit 1; }
 done
 ! grep -q 'LED_WLAN_5G' "$DTSI" \
   || { echo "ERROR: 共享 dtsi 仍含 LED_WLAN_*，会与 cu.dts 双重定义" >&2; exit 1; }
-mkdir -p "$SRC/files/etc/init.d"
-COMMON_WIFI_LED="$REPO_ROOT/scripts/files-common/etc/init.d/pt1570-wifi-leds"
-[ -f "$COMMON_WIFI_LED" ] || { echo "ERROR: shared pt1570-wifi-leds asset missing" >&2; exit 1; }
-cp -f "$COMMON_WIFI_LED" "$SRC/files/etc/init.d/pt1570-wifi-leds"
-chmod 0755 "$SRC/files/etc/init.d/pt1570-wifi-leds"
-echo "  verified upstream WiFi LED nodes in cu.dts + injected shared pt1570-wifi-leds init"
+echo "  verified upstream WiFi LED nodes in cu.dts"
 
-# --- 2d) 物理按键：上游 7b7d607f 已修正键码，删除补丁改纯断言 ---
+# --- 2c) 物理按键：上游 7b7d607f 已修正键码，纯断言 ---
 # cu.dts 的 &pt1570_keys 已是 KEY_LIGHTS_TOGGLE(gpio3:7,100ms) + KEY_RFKILL(gpio3:3,100ms)。
 grep -q 'linux,code = <KEY_LIGHTS_TOGGLE>;' "$DTS" \
   && grep -q 'linux,code = <KEY_RFKILL>;' "$DTS" \
   || { echo "ERROR: 上游 cu.dts 键码未与 R10 对齐" >&2; exit 1; }
 ! grep -q 'KEY_WPS_BUTTON\|KEY_WLAN' "$DTS" \
   || { echo "ERROR: 上游 cu.dts 仍有 WPS/WLAN 错误键码" >&2; exit 1; }
-echo "  OK   H10-CU 键码上游已修正 (lights_toggle / rfkill, same as R10)"
+echo "  OK   H10-CU 键码上游已修正 (指示灯/无线, same as R10)"
 RFKILL="$SRC/target/linux/taurus/base-files/etc/rc.button/rfkill"
 [ -f "$RFKILL" ] || { echo "ERROR: 上游 rfkill 处理器缺失：$RFKILL" >&2; exit 1; }
 grep -q 'wifi_rfkill_set' "$RFKILL" && grep -q 'wifi reload' "$RFKILL" \
   || { echo "ERROR: 上游 rfkill 处理器不是 WiFi 开关实现" >&2; exit 1; }
-COMMON_BTN="$REPO_ROOT/scripts/files-common/etc/rc.button"
-mkdir -p "$SRC/files/etc/rc.button"
-[ -f "$COMMON_BTN/lights_toggle" ] \
-  || { echo "ERROR: shared LED button asset missing" >&2; exit 1; }
-cp -f "$COMMON_BTN/lights_toggle" "$SRC/files/etc/rc.button/lights_toggle"
-chmod 0755 "$SRC/files/etc/rc.button/lights_toggle"
-grep -q 'uptime_cs' "$SRC/files/etc/rc.button/lights_toggle" \
-  && grep -q 'rtl9617c_lights_toggle.ts' "$SRC/files/etc/rc.button/lights_toggle" \
-  || { echo "ERROR: lights_toggle upstream debounce missing" >&2; exit 1; }
-grep -q 'restore_phy_leds' "$SRC/files/etc/rc.button/lights_toggle" \
-  || { echo "ERROR: lights_toggle 缺 restore_phy_leds" >&2; exit 1; }
-rm -f "$SRC/files/etc/rc.button/wps" "$SRC/files/etc/rc.button/wlan"
-! grep -q '/etc/rc.wps' "$SRC/files/etc/rc.button/lights_toggle" \
-  || { echo "ERROR: LED button handler must not invoke WPS" >&2; exit 1; }
-echo "  injected shared rc.button/lights_toggle (with restore_phy_leds) + upstream key fix"
+
 
 # --- 3) profile 包卫生 ---
-# tc / mtr / conntrack-tools：当前 OpenWrt packages feed 不提供；wpad-mbedtls：
-# 官方 profile 显式列出，而本仓库 Config.txt 固定 wpad-openssl，wpad-* 互相
-# PROVIDES/CONFLICTS，同时入选会让镜像组装冲突。保留已实机验证的 openssl 变体。
-sed -i -E 's/(^|[[:space:]])(tc|mtr|conntrack-tools|wpad-mbedtls)([[:space:]]|$)/ /g' "$IMG_DIR/Makefile"
-! grep -qE '[[:space:]](tc|mtr|conntrack-tools|wpad-mbedtls)([[:space:]]|$)' "$IMG_DIR/Makefile" \
-  || { echo "ERROR: profile 包卫生失败（tc/mtr/conntrack-tools/wpad-mbedtls 仍在）" >&2; exit 1; }
+# wpad-mbedtls：官方 profile 显式列出，而本仓库 Config.txt 固定 wpad-openssl，
+# wpad-* 互相 PROVIDES/CONFLICTS，同时入选会让镜像组装冲突。
+sed -i -E 's/(^|[[:space:]])(wpad-mbedtls)([[:space:]]|$)/ /g' "$IMG_DIR/Makefile"
+! grep -qE '[[:space:]]wpad-mbedtls([[:space:]]|$)' "$IMG_DIR/Makefile" \
+  || { echo "ERROR: profile 包卫生失败（wpad-mbedtls 仍在）" >&2; exit 1; }
 grep -q 'kmod-rtl9617c-wfo' "$IMG_DIR/Makefile" \
   || { echo "ERROR: 官方 profile 丢 kmod-rtl9617c-wfo（WFO 硬件卸载没了）" >&2; exit 1; }
 grep -q 'kmod-rtw89-8852ce' "$IMG_DIR/Makefile" && grep -q 'kmod-rtw89-8192xbe' "$IMG_DIR/Makefile" \
   || { echo "ERROR: 官方 profile 缺 rtw89 双卡 kmod" >&2; exit 1; }
-echo "  OK   profile 包卫生：剥离 tc/mtr/conntrack-tools/wpad-mbedtls，保留 wpad-openssl 基线"
+echo "  OK   profile 包卫生：剥离 wpad-mbedtls，保留 wpad-openssl 基线"
 
-# --- 4) 共享 140 iFEM TX power 补丁（个性化保留项，绝对不能删） ---
-TXPWR_FIX="$ASSETS/../../scripts/patches-shared/140-wifi-rtw89-8192xb-ifem-txpwr-limit.patch"
-[ -f "$TXPWR_FIX" ] || { echo "ERROR: shared 140 txpwr patch missing: $TXPWR_FIX" >&2; exit 1; }
-[ -f "$RTL_PATCHES/131-wifi-rtw89-ap-ra-and-txpwr.patch" ] \
-  || { echo "ERROR: upstream patch 131 missing; 140 would not apply" >&2; exit 1; }
-grep -q 'rtw89_ap_fw_use_byr_txpwr' "$RTL_PATCHES/131-wifi-rtw89-ap-ra-and-txpwr.patch" \
-  || { echo "ERROR: upstream 131 predates 70a945a; shared 140 needs rtw89_ap_fw_use_byr_txpwr()" >&2; exit 1; }
-cp -f "$TXPWR_FIX" "$RTL_PATCHES/140-wifi-rtw89-8192xb-ifem-txpwr-limit.patch"
-grep -q 'rtw89_is_8192xb_ifem' "$RTL_PATCHES/140-wifi-rtw89-8192xb-ifem-txpwr-limit.patch" \
-  || { echo "ERROR: 140 txpwr fix patch copy failed" >&2; exit 1; }
-echo "  injected shared 140-wifi-rtw89-8192xb-ifem-txpwr-limit.patch (iFEM 20 dBm)"
-
-# --- 5) force hostapd 802.11ac/ax build switches ---
-# CONFIG_DRIVER_11AC_SUPPORT / 11AX_SUPPORT 是无 prompt 的 bool（default n），
-# 顶层 .config 里的值会被 make defconfig 丢掉，wpad 会静默拒绝所有
-# ieee80211ac/ax/he_* 选项，5G 只能起 HT40。改 Kconfig 默认值钉住 =y。
-python3 - "$SRC/package/network/services/hostapd/Config.in" <<'PY'
-import pathlib
-import sys
-
-p = pathlib.Path(sys.argv[1])
-s = p.read_text(encoding='utf-8')
-for sym in ('DRIVER_11AC_SUPPORT', 'DRIVER_11AX_SUPPORT'):
-    old = 'config %s\n\tbool\n\tdefault n' % sym
-    new = 'config %s\n\tbool\n\tdefault y' % sym
-    if old in s:
-        s = s.replace(old, new, 1)
-    elif new not in s:
-        raise SystemExit('ERROR: cannot patch hostapd %s default' % sym)
-p.write_text(s, encoding='utf-8', newline='\n')
-print('  forced hostapd CONFIG_DRIVER_11AC_SUPPORT/11AX_SUPPORT defaults to y')
-PY
-
-# --- 6) 内核内嵌 rtw89 固件 + regulatory.db（rootfs 挂载前必须可用） ---
-# 这些 blob 不能放进 base-files/lib/firmware：上游已有 wireless-regdb /
-# rtl8852ce-firmware 包占用同名路径，apk 会报 "trying to overwrite ... owned
-# by base-files"。改用非打包暂存目录，仅供 CONFIG_EXTRA_FIRMWARE 在内核编译期读取。
-FW_ASSETS="$ASSETS/firmware"
-FW_STAGE="$SRC/target/linux/taurus/embedded-firmware"
-FW_RT_DIR="$FW_STAGE/rtw89"
-UP_FW_DIR="$SRC/package/firmware/rtw89-ap-firmware/files"
-mkdir -p "$FW_RT_DIR"
-# 上游规范优先：内核内嵌固件直接取上游 57c1733 的 AP FW 0.27.112。
-# boards/pt1570-h10-cu/firmware/*.bin 保留作旧版备份，构建时不再注入。
-for pair in \
-  "rtw8852c_fw.bin:rtw8852c_ap_fw.bin" \
-  "rtw8192xb_fw.bin:rtw8192xb_ap_fw.bin"; do
-  dst=${pair%%:*}; src=${pair#*:}
-  [ -s "$UP_FW_DIR/$src" ] \
-    || { echo "ERROR: upstream AP firmware missing: $UP_FW_DIR/$src" >&2; exit 1; }
-  cp -f "$UP_FW_DIR/$src" "$FW_RT_DIR/$dst"
-done
-cp -f "$FW_ASSETS/regulatory.db" "$FW_STAGE/regulatory.db"
-cp -f "$FW_ASSETS/regulatory.db.p7s" "$FW_STAGE/regulatory.db.p7s"
-[ -s "$FW_STAGE/regulatory.db" ] || { echo "ERROR: regulatory.db missing" >&2; exit 1; }
-python3 - "$FW_RT_DIR" <<'PY'
-import pathlib
-import struct
-import sys
-
-d = pathlib.Path(sys.argv[1])
-expected = {'rtw8852c_fw.bin': 0x88520202, 'rtw8192xb_fw.bin': 0x81920102}
-
-
-def fw_suits(data):
-    if data[0] == 0xff:
-        suits = []
-        for i in range(data[1]):
-            cv, typ, mp, rsvd, shift, size, rsvd2 = struct.unpack_from(
-                '<BBBBII4s', data, 16 + 16 * i)
-            if typ == 1 and not mp:
-                suits.append(data[shift:shift + size])
-        if not suits:
-            raise SystemExit('ERROR: MFW container has no normal firmware suit')
-        return suits
-    return [data]
-
-
-for name, want in expected.items():
-    p = d / name
-    data = p.read_bytes()
-    suits = fw_suits(data)
-    got = []
-    for payload in suits:
-        if len(payload) < 4:
-            raise SystemExit('ERROR: %s payload is empty' % name)
-        got.append(struct.unpack('<I', payload[:4])[0])
-    if want not in got:
-        raise SystemExit('ERROR: %s chip/cut missing: got %s, want 0x%08x'
-                         % (name, ', '.join(hex(x) for x in got), want))
-    fmt = 'MFW' if data[0] == 0xff else 'legacy'
-    print('  verified %s %s chip/cut 0x%08x in %s (%d bytes, %d suits)'
-          % (name, fmt, want, ','.join(hex(x) for x in got), len(data), len(suits)))
-PY
-KCFG="$SRC/target/linux/taurus/config-6.18"
-sed -i '/^CONFIG_EXTRA_FIRMWARE=/d; /^CONFIG_EXTRA_FIRMWARE_DIR=/d' "$KCFG"
-{
-  echo 'CONFIG_EXTRA_FIRMWARE="rtw89/rtw8852c_fw.bin rtw89/rtw8192xb_fw.bin regulatory.db regulatory.db.p7s"'
-  echo "CONFIG_EXTRA_FIRMWARE_DIR=\"$FW_STAGE\""
-} >> "$KCFG"
-echo "  baked rtw89 firmware + regulatory.db into kernel config"
-
-# --- 7) apk repository signing keys（个性化保留项） ---
+# --- 4) apk repository signing keys（个性化保留项） ---
 KEYS_SRC="$REPO_ROOT/scripts/apk-keys"
 KEYS_DST="$SRC/files/etc/apk/keys"
 mkdir -p "$KEYS_DST"
@@ -315,28 +180,14 @@ for k in openwrt-snapshots.pem immortalwrt-25.12.pem openwrt-25.12.pem; do
 done
 echo "  injected 3 apk keys (openwrt-snapshots + immortalwrt-25.12 + openwrt-25.12)"
 
-# --- 8) 预置 wireless overlay（个性化保留项） ---
+# --- 5) 预置 wireless overlay（个性化保留项） ---
 mkdir -p "$SRC/files/etc/config"
 cp -f "$ASSETS/files/etc/config/wireless" "$SRC/files/etc/config/wireless"
 grep -q "path 'soc/f4325000.pcie" "$SRC/files/etc/config/wireless" \
   || { echo "ERROR: wireless overlay injection failed" >&2; exit 1; }
 echo "  injected wireless overlay"
 
-# --- 9) 2.5G PHY 灯覆盖脚本（个性化保留项：官方 01_leds 刻意不绑 2.5G 灯） ---
-# 2026-12-07：从 /etc/uci-defaults/ 挪到 /etc/init.d/（procd oneshot）。
-# run107 实机验证：uci-defaults 在 boot 早期执行，mdio:06 尚未 probe，
-# /sys/class/leds/4f4329118.mdio:06:blue:lan 还不存在 → 探测失败后 exit 0，
-# 并被 uci-defaults 机制删除，system.led_2p5g 根本没写进配置。
-mkdir -p "$SRC/files/etc/init.d"
-LED_INIT_SRC="$ASSETS/files/etc/init.d/pt1570-h10-cu-leds"
-[ -f "$LED_INIT_SRC" ] || { echo "ERROR: pt1570-h10-cu-leds asset missing" >&2; exit 1; }
-grep -q "$COMPAT" "$LED_INIT_SRC" \
-  || { echo "ERROR: pt1570-h10-cu-leds 未匹配官方 board_name $COMPAT（脚本会静默 exit 0）" >&2; exit 1; }
-cp -f "$LED_INIT_SRC" "$SRC/files/etc/init.d/pt1570-h10-cu-leds"
-chmod 0755 "$SRC/files/etc/init.d/pt1570-h10-cu-leds"
-echo "  injected /etc/init.d/pt1570-h10-cu-leds (2.5G PHY LED, procd oneshot + sysfs wait)"
-
-# --- 10) 迁移后残留检查：exp 变体不得再出现在源码树里 ---
+# --- 6) 迁移后残留检查：exp 变体不得再出现在源码树里 ---
 [ ! -f "$DTS_DIR/rtl9617c-pt1570-h10-cu-rtw89.dts" ] \
   || { echo "ERROR: exp DTS 仍被注入（应已彻底移除）" >&2; exit 1; }
 ! grep -q 'youhua_pt1570_h10_cu_rtw89_exp' "$IMG_DIR/Makefile" \
@@ -346,4 +197,4 @@ echo "  injected /etc/init.d/pt1570-h10-cu-leds (2.5G PHY LED, procd oneshot + s
 ! grep -q 'youhua,pt1570-h10-cu-rtw89-exp' "$BOARD_D/01_leds" \
   || { echo "ERROR: exp board 仍在 board.d/01_leds" >&2; exit 1; }
 rm -f "$DT_ALL"
-echo "  all injections verified (upstream official board + 4 项个性化资产)"
+echo "  all injections verified (upstream official board + 2 项个性化资产)"

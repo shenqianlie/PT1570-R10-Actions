@@ -10,7 +10,6 @@
 #   6. 三机型默认 LAN 统一 192.168.1.1/24（2026-12-04 用户指定改回默认）
 #   7. 首启显式启用 dnsmasq DHCPv4 + 迁移历史 LAN 地址（sysupgrade 防回退）
 #   8. 编译架构：aarch64_cortex-a53（与上游 CPU_TYPE=cortex-a53 一致）
-#   9. 修 STP 启动竞态：ustpd START=15 提前到 network 之前
 #
 # 用法：bash scripts/apply-common-system.sh <源码根目录>
 set -euo pipefail
@@ -160,56 +159,5 @@ grep -q "概览与拓扑" "$ROOT/files/usr/share/luci/menu.d/luci-app-rtl9617c-i
   || { echo "ERROR: IPTV v2 menu.json 仍为英文标题" >&2; exit 1; }
 echo "  OK   IPTV v2 界面中文化（4 JS + menu.json 覆盖，_() key 全中文）"
 
-
-# ---- 9. 修 userspace STP 启动竞态（ustpd 提前到 network 之前）----
-# 背景：/etc/config/network 里 br-lan 启用 option stp=1，内核 STP 由 netifd 在
-# START=20 拉 bridge 时通过 /sbin/bridge-stp -> `ubus call ustp bridge_state` 交给
-# ustpd 管理。但 ustpd 原 START=50，晚于 network，导致开机时 ubus 对象尚未注册，
-# 内核打印 "br-lan: failed to start userspace STP (1024)"。虽然 ustpd 随后起来、
-# STP 最终正常选举，但属启动时序竞态，日志留报错。这里用 files/ 覆盖一份
-# START=15 的 ustpd init 脚本（在 S20network 之前启动），使 ubus 对象先就绪，
-# 告警消除且 STP 行为不变。
-USTPD_DST="$ROOT/files/etc/init.d/ustpd"
-mkdir -p "$ROOT/files/etc/init.d"
-cat > "$USTPD_DST" <<'USTPD_EOF'
-#!/bin/sh /etc/rc.common
-# Copyright (c) 2021 OpenWrt.org
-
-START=15
-
-USE_PROCD=1
-PROG=/sbin/ustpd
-
-start_service() {
-	procd_open_instance
-	procd_set_param command "$PROG"
-	procd_set_param respawn
-	procd_set_param limits core="unlimited"
-	procd_close_instance
-}
-USTPD_EOF
-chmod 0755 "$USTPD_DST"
-grep -q '^START=15$' "$USTPD_DST" \
-  || { echo "ERROR: ustpd 覆盖脚本 START 未设为 15" >&2; exit 1; }
-grep -q 'PROG=/sbin/ustpd' "$USTPD_DST" \
-  || { echo "ERROR: ustpd 覆盖脚本 PROG 缺失" >&2; exit 1; }
-# package postinst 已按旧 START=50 生成 /etc/rc.d/S50ustpd 软链接；files/ 覆盖
-# init 脚本不会改名软链接，故加一个 uci-defaults 在首启删除旧链接并按新 START
-# 重建，确保 S15ustpd 先于 S20network 启动。
-STPD_FIX="$ROOT/files/etc/uci-defaults/97-pt15xx-stp-order"
-cat > "$STPD_FIX" <<'STPD_EOF'
-#!/bin/sh
-# 修 userspace STP 启动竞态：ustpd 必须在 network(S20)之前启动。
-# 镜像构建时 ustp 包 postinst 按旧 START=50 生成 S50ustpd；本脚本首启删除
-# 任意 S??ustpd 旧链接，读取 init 脚本的新 START=15 重建 S15ustpd。
-[ -x /etc/init.d/ustpd ] || exit 0
-rm -f /etc/rc.d/S??ustpd 2>/dev/null
-/etc/init.d/ustpd enable >/dev/null 2>&1
-exit 0
-STPD_EOF
-chmod 0755 "$STPD_FIX"
-grep -q 'rm -f /etc/rc.d/S??ustpd' "$STPD_FIX" \
-  || { echo "ERROR: STP 首启脚本缺旧链接清理" >&2; exit 1; }
-echo "  OK   修 STP 竞态：ustpd START=15 + 首启重建 S15ustpd 链接"
 
 echo "COMMON_BASELINE_OK=True"

@@ -498,18 +498,12 @@ jobs:
           grep -q "network.lan.ipaddr='192.168.1.1/24'" "$ROOT/etc/uci-defaults/98-pt15xx-lan-dhcp" \
             || { echo "ERROR: 镜像首启脚本未把 LAN 迁移到 192.168.1.1/24" >&2; exit 1; }
           echo "  OK   统一基线：双镜像源 + 上海时区 + 双 NTP + LAN 192.168.1.1 + 首页温度/CPU + DHCPv4"
-          # ---- STP 竞态修复断言 ----
-          grep -q '^START=15$' "$ROOT/etc/init.d/ustpd" \
-            || { echo "ERROR: 镜像内 ustpd 未提前到 START=15（STP 启动竞态未修）" >&2; exit 1; }
-          grep -q 'PROG=/sbin/ustpd' "$ROOT/etc/init.d/ustpd" \
-            || { echo "ERROR: 镜像内 ustpd 覆盖脚本 PROG 缺失" >&2; exit 1; }
-          echo "  OK   STP 竞态修复：ustpd START=15 已进镜像"
 
 
           # ---- 面板灯：官方 board.d/01_leds + DTS 覆盖（2026-12-07 起不再注入自维护脚本）----
           # R10：官方 01_leds 反向绑定 lan1->LED_EPHY3 … lan4->LED_EPHY0，电源灯由 DTS
           #      default-state = "on" 兜底；旧的 99-pt1570-r10-leds 已删除。
-          # H10-CU：官方 01_leds 绑 GE 三口 + WAN；2.5G PHY 灯由 93-pt1570-h10-cu-leds 覆盖。
+          # H10-CU：官方 01_leds 绑 GE 三口 + WAN；不注入自维护灯脚本。
           grep -q "$COMPAT" "$ROOT/etc/board.d/01_leds" \
             || { echo "ERROR: 镜像 board.d/01_leds 未注册 $COMPAT（面板灯无 netdev trigger）" >&2; exit 1; }
           grep -q "$COMPAT" "$ROOT/etc/board.d/02_network" \
@@ -523,39 +517,9 @@ jobs:
               || { echo "ERROR: 99-pt1570-r10-leds 不应再进镜像" >&2; exit 1; }
             echo "  OK   R10 面板灯：官方 01_leds 反向绑定 + DTS 电源灯（无自维护脚本）"
           else
-            [ -s "$ROOT/etc/init.d/pt1570-h10-cu-leds" ] \
-              || { echo "ERROR: 镜像缺 /etc/init.d/pt1570-h10-cu-leds（2.5G PHY 灯常亮无覆盖）" >&2; exit 1; }
-            [ ! -e "$ROOT/etc/uci-defaults/93-pt1570-h10-cu-leds" ] \
-              || { echo "ERROR: 93-pt1570-h10-cu-leds 不应再进镜像（uci-defaults 阶段 mdio:06 未 probe）" >&2; exit 1; }
-            grep -q "$COMPAT" "$ROOT/etc/init.d/pt1570-h10-cu-leds" \
-              || { echo "ERROR: pt1570-h10-cu-leds 未匹配 $COMPAT（会静默 exit 0）" >&2; exit 1; }
-            grep -q 'USE_PROCD=1' "$ROOT/etc/init.d/pt1570-h10-cu-leds" \
-              || { echo "ERROR: pt1570-h10-cu-leds 必须是 procd 脚本" >&2; exit 1; }
-            echo "  OK   H10-CU 面板灯：官方 01_leds + init.d/pt1570-h10-cu-leds（2.5G PHY 灯覆盖）"
+            echo "  OK   H10-CU 面板灯：官方 01_leds（无自维护灯脚本）"
           fi
 
-          # ---- PON OMCI nvmem 扩展（吸收 crysister 实现，两板通用）----
-          # 上游 CONFIG_RTL9617C_PON=y，驱动是 built-in，不产生 .ko（且模块名是
-          # rtl9617c-pon 连字符）。所以扫未压缩的 vmlinux，ko 仅作兜底。
-          PON_BIN=""
-          for cand in build_dir/target-*/linux-*/vmlinux \
-                      build_dir/target-*/linux-*/vmlinux.o \
-                      "$ROOT"/lib/modules/*/rtl9617c-pon.ko; do
-            if [ -s "$cand" ]; then PON_BIN="$cand"; break; fi
-          done
-          if [ -z "$PON_BIN" ]; then
-            PON_BIN="$(find build_dir -maxdepth 4 -name vmlinux -type f 2>/dev/null | head -1)"
-          fi
-          [ -n "$PON_BIN" ] \
-            || { echo "ERROR: 找不到 PON 驱动二进制（vmlinux / rtl9617c-pon.ko）" >&2; exit 1; }
-          for attr in factory_vendor_id factory_oam_model factory_equipment_id \
-                     factory_hardware_version factory_software_version factory_omcc_version; do
-            if ! strings "$PON_BIN" 2>/dev/null | grep -q "$attr"; then
-              echo "ERROR: $PON_BIN 缺 sysfs 属性 $attr（PON OMCI patch 未生效）" >&2
-              exit 1
-            fi
-          done
-          echo "  OK   PON OMCI：$PON_BIN 含 6 个 factory_* sysfs 属性"
 
           # FIT 中的 squashfs 经过压缩，strings 扫不到固件文件名（run#60 R10 误报）；
           # 直接检查 rootfs 目录才是可靠断言。
@@ -625,8 +589,7 @@ jobs:
             Firmware: `${{ matrix.board }}-sysupgrade.itb` — SHA256 `${{ env.FW_SHA256 }}`
             板级支持：上游官方（profile `${{ env.PROFILE }}` / DTS `${{ env.DTS }}` / compatible `${{ env.COMPAT }}`），本仓库不再注入 exp 变体。
             Source ${{ env.SOURCE_REF_INPUT }} @ ${{ env.SOURCE_HASH }}.
-            保留的个性化项：Config.txt 软件基线、预置 wireless（型号+频段 SSID / 开放网络）、三把 apk 公钥、共享 140 iFEM 补丁；H10-CU 另含 init.d/pt1570-h10-cu-leds（2.5G PHY 灯覆盖）。
-            吸收 crysister 的 PON OMCI nvmem 扩展：/sys/class/rtl9617c_pon/*/factory_{vendor_id,oam_model,equipment_id,hardware_version,software_version,omcc_version}。
+            保留的个性化项：Config.txt 软件基线、预置 wireless（型号+频段 SSID / 开放网络）、三把 apk 公钥、时区/NTP 与首页统一化。
             IPTV offload: luci-app-rtl9617c-iptv-v2 (PE 0-CPU M2U + msd FCC/RTSP), rtp2httpd Web player, omcproxy L3 multicast — all enabled.
             Argon theme: kenzok8 rolling HEAD (3.2.1+), no SHA pin; build asserts theme present in image.
             Back up factory + current firmware before flashing. Revert by reflashing known-good ITB.
