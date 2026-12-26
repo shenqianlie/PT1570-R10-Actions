@@ -95,6 +95,28 @@ else
   echo "::warning::IPTV v2 Makefile not found; skip msd_lite dep fixup"
 fi
 
+echo "STEP: pin pon-control cargo to rustup (avoid cached staging rustc E0463)"
+# pon-control r23 RTL9617C_CARGO?= prefers staging_dir/host/bin/cargo; when the
+# toolchain cache restores an old rust/host cargo, its sibling rustc has no
+# aarch64-unknown-linux-musl std, while CI rustup does (wf-install-deps.sh).
+# Pin to rustup with := so upstream recursive ?= cannot override it.
+PON_MK="feeds/rtl9617c/rtl9617c-pon-control/Makefile"
+if [ -f "$PON_MK" ]; then
+  sed -i '/^RTL9617C_USE_HOST_RUST:=/d; /^RTL9617C_CARGO:=/d; /^RTL9617C_CARGO_HOME:=/d' "$PON_MK"
+  sed -i '1i RTL9617C_USE_HOST_RUST:=0' "$PON_MK"
+  sed -i '1i RTL9617C_CARGO:=$(HOME)/.cargo/bin/cargo' "$PON_MK"
+  grep -q '^RTL9617C_CARGO:=$(HOME)/.cargo/bin/cargo' "$PON_MK" \
+    && grep -q '^RTL9617C_USE_HOST_RUST:=0' "$PON_MK" \
+    || { echo "::error::pon-control rustup toolchain pin failed"; exit 1; }
+  [ -x "$HOME/.cargo/bin/cargo" ] && [ -x "$HOME/.cargo/bin/rustc" ] \
+    || { echo "::error::rustup cargo/rustc not found at ~/.cargo/bin"; exit 1; }
+  rustup target list --installed | grep -qx 'aarch64-unknown-linux-musl' \
+    || { echo "::error::rustup missing aarch64-unknown-linux-musl target"; exit 1; }
+  echo "  OK   pon-control: pinned CARGO/RUSTC to rustup (musl std present)"
+else
+  echo "::warning::pon-control Makefile not found; skip rust fixup"
+fi
+
 echo "STEP: fix feed file permissions"
 chmod -R go-w feeds/luci feeds/packages 2>/dev/null || true
 find feeds/luci -path '*/root/usr/share/rpcd/ucode/*' -type f -exec chmod 0755 {} + 2>/dev/null || true
