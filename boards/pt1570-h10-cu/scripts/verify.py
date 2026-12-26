@@ -210,7 +210,8 @@ check("KEY_WPS_BUTTON" not in dts and "KEY_WLAN" not in dts,
 check("gpios = <&gpio_bank3 7 GPIO_ACTIVE_LOW>;" in dts
       and "gpios = <&gpio_bank3 3 GPIO_ACTIVE_LOW>;" in dts,
       "H10-CU 按键 GPIO 3:7 / 3:3 与 R10 一致")
-check(not (_btn_dir / "wps").exists() and not (_btn_dir / "wlan").exists(),
+check(not (SRC / "files/etc/rc.button/wps").exists()
+      and not (SRC / "files/etc/rc.button/wlan").exists(),
       "键码修正后不再注入 wps/wlan 兼容软链")
 check(_rfkill.is_file() and "wifi_rfkill_set" in read(_rfkill)
       and "wifi reload" in read(_rfkill),
