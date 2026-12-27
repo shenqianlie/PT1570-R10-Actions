@@ -579,7 +579,8 @@ jobs:
             || { echo "ERROR: 镜像缺 luci-app-zmesh 视图 overview.js" >&2; exit 1; }
           [ -f "$ROOT/usr/share/luci/menu.d/luci-app-zmesh.json" ] \
             || { echo "ERROR: 镜像缺 luci-app-zmesh 菜单" >&2; exit 1; }
-          [ -x "$ROOT/usr/share/rpcd/ucode/luci.zmesh" ] \
+          # 上游 luci.zmesh 为 100644（rpcd ucode 由 ucode 解释器加载，无需可执行位）
+          [ -s "$ROOT/usr/share/rpcd/ucode/luci.zmesh" ] \
             || { echo "ERROR: 镜像缺 luci.zmesh rpcd ucode 后端" >&2; exit 1; }
           find "$ROOT" -name 'zmesh.zh-cn.lmo' | grep -q . \
             || { echo "ERROR: 镜像缺 xxmesh 简体中文语言包 zmesh.zh-cn.lmo" >&2; exit 1; }
