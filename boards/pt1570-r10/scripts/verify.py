@@ -262,6 +262,7 @@ if dotconfig.strip():
         "CONFIG_PACKAGE_fitblk=y",
         "CONFIG_PACKAGE_rtl9617c-pon-control=y",
         "CONFIG_PACKAGE_luci-app-rtl9617c-pon=y",
+        "CONFIG_PACKAGE_luci-i18n-rtl9617c-iptv-v2-zh-cn=y",
         "CONFIG_DEVEL=y",
         "CONFIG_CCACHE=y",
         'CONFIG_CCACHE_DIR="/mnt/build_wrt/.ccache"',

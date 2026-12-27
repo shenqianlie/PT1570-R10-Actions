@@ -300,7 +300,8 @@ jobs:
                      rtl8192xbe-ap-firmware wireless-regdb luci-app-rtl9617c-qos-v2 \
                      luci-i18n-rtl9617c-qos-v2-zh-cn tc-tiny kmod-nft-fullcone \
                      kmod-gpio-button-hotplug luci-theme-argon \
-                     luci-app-rtl9617c-iptv-v2 rtp2httpd omcproxy \
+                     luci-app-rtl9617c-iptv-v2 luci-i18n-rtl9617c-iptv-v2-zh-cn \
+                     rtp2httpd omcproxy \
                      libatomic kmod-usb-storage kmod-fs-ext4 kmod-fs-vfat blockd; do
             if ! grep -q "^CONFIG_PACKAGE_${sym}=y$" .config; then
               sed -i "/^# CONFIG_PACKAGE_${sym} is not set$/d; /^CONFIG_PACKAGE_${sym}=/d" .config
@@ -313,7 +314,8 @@ jobs:
             || { echo "ERROR: profile $PROFILE not enabled" >&2; exit 1; }
           for sym in wpad-openssl hostapd-common iw fitblk rtl9617c-pon-control luci-app-rtl9617c-pe \
                      luci-app-rtl9617c-qos-v2 tc-tiny kmod-nft-fullcone kmod-rtl9617c-wfo \
-                     luci-theme-argon luci-app-rtl9617c-iptv-v2 rtp2httpd omcproxy \
+                     luci-theme-argon luci-app-rtl9617c-iptv-v2 \
+                     luci-i18n-rtl9617c-iptv-v2-zh-cn rtp2httpd omcproxy \
                      libatomic kmod-usb-storage kmod-fs-ext4 kmod-fs-vfat blockd; do
             grep -q "^CONFIG_PACKAGE_${sym}=y$" .config \
               || { echo "ERROR: $sym dropped after defconfig" >&2; exit 1; }
@@ -474,6 +476,10 @@ jobs:
           [ -f "$ROOT/etc/config/rtp2httpd" ] \
             || { echo "ERROR: 镜像缺 /etc/config/rtp2httpd" >&2; exit 1; }
           echo "  OK   IPTV offload present in image (v2 + m2u-joiner + msd + rtp2httpd)"
+          # ---- IPTV v2 中文：上游 po/zh_Hans 经 po2lmo 编译的 .lmo（本仓不覆盖 JS/menu.json）----
+          [ -s "$ROOT/usr/lib/lua/luci/i18n/rtl9617c-iptv-v2.zh-cn.lmo" ] \
+            || { echo "ERROR: 镜像缺上游 IPTV v2 zh-cn 语言包 (.lmo)" >&2; exit 1; }
+          echo "  OK   IPTV v2 zh-cn i18n from upstream PO (po2lmo .lmo)"
           grep -qF 'lan) ipad=${ipaddr:-"192.168.1.1"} ;;' "$ROOT/bin/config_generate" \
             || { echo "ERROR: 镜像默认 LAN IP 不是 192.168.1.1（三机型统一）" >&2; exit 1; }
           grep -q "dispModel+' ('+portClass+' , '+mhzText+' , '+cpuUse+')'" "$ROOT/www/luci-static/resources/view/status/include/10_system.js" \

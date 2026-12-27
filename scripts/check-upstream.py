@@ -7,7 +7,7 @@
 返回 0 表示策略配置正确且 U-Boot 固定 ref 跟上上游；返回 1 表示偏离。
 公开 API 有频率限制（未认证 60 次/小时），本脚本每次只请求 2 次。
 
-2026-11-29 起 OpenWrt 不再锁 SHA：三板 workflow 默认拉取
+2026-11-29 起 OpenWrt 不再锁 SHA：两板 workflow 默认拉取
 lyq1996/rtl9617c-openwrt@refactor 的最新 HEAD。本脚本只检查工作流确实
 处于滚动模式，并打印当前上游 HEAD 供 release 记录；不再要求本地 ref 等于 HEAD。
 """
@@ -61,7 +61,7 @@ def main():
         print("BEHIND: OpenWrt workflow 未处于滚动模式，或仍残留固定 ref。")
         ok = False
     else:
-        print("OK: OpenWrt 三板默认拉取 refactor 最新 HEAD。")
+        print("OK: OpenWrt 两板默认拉取 refactor 最新 HEAD。")
 
     if uboot_ref != uboot_head:
         print("BEHIND: U-Boot 固定 ref 落后上游 HEAD；确认后更新 build-uboot-youhua.yml。")

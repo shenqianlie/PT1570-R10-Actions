@@ -4,7 +4,7 @@
 
 维护范围：**PT1570-R10**（4×GE）、**PT1570-H10-CU**（联通 1×2.5GE + 3×GE）。PT1500-H10 光猫已不在维护范围内，其板级资产与 workflow 入口已移除（历史记录见 [`docs/PROJECT-HISTORY-20261117.md`](docs/PROJECT-HISTORY-20261117.md)）。
 
-当前源码基线：`lyq1996/rtl9617c-openwrt@refactor` 滚动 HEAD（不锁 SHA）；QoS v2 由 `crysister/rtl9617c-packages` feed 的 `luci-app-rtl9617c-qos-v2` 子模块跟踪 main（r10+，已修复 OAF 括号解析导致的启动 OOM）。同步策略见 [`docs/UPSTREAM-SYNC-POLICY.md`](docs/UPSTREAM-SYNC-POLICY.md)。
+当前源码基线：`lyq1996/rtl9617c-openwrt@refactor` 滚动 HEAD（不锁 SHA）；QoS v2 / IPTV v2 由 `crysister/rtl9617c-packages` feed 滚动跟踪。IPTV v2 全中文界面采用上游 `luci-i18n-rtl9617c-iptv-v2-zh-cn`（`po/zh_Hans` → `.lmo`），本仓不覆盖上游 JS / `menu.json`。同步策略见 [`docs/UPSTREAM-SYNC-POLICY.md`](docs/UPSTREAM-SYNC-POLICY.md)。
 
 ## 构建通道
 
@@ -35,25 +35,16 @@ U-Boot workflow 与固件入口分离：板型命名与 Release 语义不同，�
 
 两板统一产出 `<board>-sysupgrade.itb`；artifact/release 只含 sysupgrade 固件，诊断附件单独命名 `<board>-sysupgrade-{config,build-log}-<run>`；固件 SHA256 写入 Release 正文。
 
-## 面板灯与物理按键（2026-12-08 实机修正）
-
-- **职责拆分**：两板按钮丝印均为「指示灯 / 无线」。指示灯键只做面板灯静默开关，无线键统一只做 Wi-Fi 开关（短按切换全部 radio）；不再互相触发，也不再启动 WPS PBC。
-- **单一事实源**：`scripts/files-common/etc/rc.button/lights_toggle` 是两板共用的唯一灯控实现，恢复分支会重绑 WiFi/USB 灯并停掉 WPS 灯监控；`scripts/files-common/etc/init.d/pt1570-wifi-leds` 按频段绑定 AP netdev（`link/tx/rx=1`），替代本固件下恒暗的 `phyXradio`。Wi-Fi 键直接复用上游 `target/linux/rtl9617c/base-files/etc/rc.button/rfkill`（uci 切换 `wireless.*.disabled` + `wifi reload`），本仓库不再保存 WPS/Wi-Fi 键脚本副本。
-- **R10（上游正确，用户提交）**：`gpio3:7 = KEY_LIGHTS_TOGGLE` 上报名为 `lights_toggle`（指示灯键），`gpio3:3 = KEY_RFKILL` 上报名为 `rfkill`（无线键），直接使用上游处理器；只注入共用的 `lights_toggle` 与 `pt1570-wifi-leds`。
-- **H10-CU（上游 DTS 有误，构建时修正）**：上游把同样两颗键误写成 `KEY_WPS_BUTTON` / `KEY_WLAN`，事件名变成 `wps` / `wlan`。`scripts/patch-h10-cu-button-keys.py` 在构建时把键码改成与 R10 一致的 `KEY_LIGHTS_TOGGLE` / `KEY_RFKILL`（GPIO、有效电平不动），因此不再注入 `wps` / `wlan` 软链，两板事件名和处理器完全相同。
-- 按键定义来源：[`lyq1996/rtl9617c-openwrt@refactor` 的 R10 DTS](https://github.com/lyq1996/rtl9617c-openwrt/blob/refactor/target/linux/rtl9617c/dts/rtl9617c-pt1570-r10-4ge.dts)（用户提交，正确）与 [H10-CU DTS](https://github.com/lyq1996/rtl9617c-openwrt/blob/refactor/target/linux/rtl9617c/dts/rtl9617c-pt1570-h10-cu.dts)（按键键码有误）；Wi-Fi 键实现来源：[上游 rfkill 处理器](https://github.com/lyq1996/rtl9617c-openwrt/blob/refactor/target/linux/rtl9617c/base-files/etc/rc.button/rfkill)；致谢见下方“上游与致谢”。
-
 ## 目录约定
 
 ```
 .github/workflows/
-  build-ont-unified.yml       固件唯一入口（select + rtw89 两个 job）
+  build-ont-unified.yml       固件唯一入口（select + 两板构建 job）
   build-uboot-youhua.yml      U-Boot 入口
   tools-regtool.yml           诊断工具 regtool 独立入口（仅 artifact）
-boards/pt1570-r10/            R10 的 Config / scripts / files
-boards/pt1570-h10-cu/         H10-CU 的 Config / scripts / files / firmware
-scripts/files-common/         两机型共用的 LuCI / uci-defaults / 按键与 LED 脚本（单一事实源）
-scripts/patches-shared/       两 rtw89 板共用补丁（140 iFEM TX power）
+boards/pt1570-r10/            R10 的 Config / scripts / files/etc/config/wireless
+boards/pt1570-h10-cu/         H10-CU 的 Config / scripts / files/etc/config/wireless
+scripts/files-common/         两机型共用的 LuCI 首页与 uci-defaults 基线（单一事实源）
 scripts/apk-keys/             两机型共用 apk 公钥（唯一副本）
 uboot/stocks/<board>/         设备专用原厂 mtd0 备份
 uboot/tools/                  CU / R10 灯表静态护栏
@@ -74,8 +65,6 @@ docs/                         历史记录与同步策略
 | `crysister/luci-app-rtl9617c-qos-v2` | QoS v2（r10 修复 OAF 括号解析导致的启动 OOM） | https://github.com/crysister/luci-app-rtl9617c-qos-v2 |
 | `crysister/rtl9617c-immortalwrt` | 2026-12-01 历史对照基线（新版 ucode 实验），当前不再使用 | https://github.com/crysister/rtl9617c-immortalwrt |
 
-2026-12-06 上游 refactor HEAD 为 `70a945a997db`：其 mac80211 131 号补丁把 AP-FW TX power limit 表清位放到 `__rtw89_set_channel()`，R10 板级 DTS 也已由 [PR #13](https://github.com/lyq1996/rtl9617c-openwrt/pull/13) 合入上游。本仓库据此移除了补丁 140 中重复的 AP-start 重下发逻辑，只保留 RTL8192XB iFEM 的共性扩展。
-
 感谢 **lyq1996** 提供并持续维护 RTL9617C OpenWrt / U-Boot 主线；感谢 **crysister** 维护 rtl9617c packages feed、PON/LuCI 与 QoS v2；感谢 **oenhu** 贡献 QoS v2 r10 的 OAF 括号解析修复；同时感谢 OpenWrt / ImmortalWrt 社区。没有这些上游工作，本项目两机型固件无法成型。
 
 ## 资产归属规则
@@ -87,7 +76,7 @@ docs/                         历史记录与同步策略
 5. 发布必须实机验证：实验固件刷机前先进 U-Boot Web Failsafe 备份 `factory`，观察温度并抓 `dmesg | grep -i rtw89` 复核。
 6. U-Boot 不保存上游板级副本：只保留每机唯一的 stock 与灯表护栏；stock 摘要直接读上游 board json。
 7. 软件源公钥只存 `scripts/apk-keys/` 一份（`openwrt-snapshots.pem`、`immortalwrt-25.12.pem`、`openwrt-25.12.pem`），由编译期注入两板 rootfs；不再在 `boards/*/files/etc/apk/keys/` 存副本。
-8. 共性文件只保留单一事实源：LuCI 首页 `10_system.js` / `luci.rtl9617c-system`、面板灯与按键脚本只在 `scripts/files-common/`；两板共用的 rtw89 追加补丁只在 `scripts/patches-shared/`。`boards/<board>/` 仅放本板差异，避免同一文件多处定义后漂移。
+8. 共性文件只保留单一事实源：LuCI 首页 `10_system.js` / `luci.rtl9617c-system` 与首启 uci-defaults 只在 `scripts/files-common/`；IPTV v2 中文走上游 `luci-i18n-rtl9617c-iptv-v2-zh-cn`，不覆盖上游 JS / `menu.json`。`boards/<board>/` 仅放本板差异，避免同一文件多处定义后漂移。
 
 ## 历史
 

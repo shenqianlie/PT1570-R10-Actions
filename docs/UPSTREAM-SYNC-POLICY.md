@@ -66,12 +66,12 @@ DTS/2.5G 架构防回退、包闭包、双公钥/双镜像源、时区/NTP、LuC
 ## 兼容层原则
 
 - 两板源码统一后，板级资产仍各管各的：`boards/<board>/`；但共性资产只留一份：
-  公钥在 `scripts/apk-keys/`、LuCI/首启/面板灯与按键脚本在 `scripts/files-common/`、
-  两板共用的 rtw89 追加补丁在 `scripts/patches-shared/`。禁止在板级目录再存副本。
+  公钥在 `scripts/apk-keys/`、LuCI 首页与首启脚本在 `scripts/files-common/`。
+  禁止在板级目录再存副本。
 - H10-CU 的 PON/LuCI 资产来自 `crysister/rtl9617c-packages` feed；
   `apply.sh` 同时搜索源码树与 `feeds/rtl9617c/`。
 - H10-CU 的 P6 驱动标记 `ni_te_flow.c` / `ni_p6.c` 二选一；上游再改名时只改这一处。
-- 面板灯/WiFi LED 按 `scripts/files-common/` 的单一事实源注入；两板按键丝印均为「指示灯 / 无线」，键码以用户提交的 R10 上游 DTS 为准（`KEY_LIGHTS_TOGGLE` / `KEY_RFKILL`）。H10-CU 上游 DTS 的 `KEY_WPS_BUTTON` / `KEY_WLAN` 属于错误，构建时用 `scripts/patch-h10-cu-button-keys.py` 修正，不靠事件软链兼容；无线键统一复用上游 `rfkill` 处理器做 Wi-Fi 开关，不走 WPS。
+- IPTV v2 中文界面使用上游 `luci-i18n-rtl9617c-iptv-v2-zh-cn`（`po/zh_Hans` 经 `po2lmo` 生成 `.lmo`）；本仓不再覆盖上游 4 JS + `menu.json`，也不添加额外翻译。
 - 缓存键含源码 SHA 前 12 位，滚动基线自动分桶；不要手工混用不同基线的 build_dir/staging_dir。
 
 ## 禁止事项
@@ -81,14 +81,3 @@ DTS/2.5G 架构防回退、包闭包、双公钥/双镜像源、时区/NTP、LuC
 - 不要用私有 `rtl_ax_ap` 驱动替代主线 `rtw89`。
 - 不要同时选择 QoS v1 与 v2（`CONFLICTS`）。
 
-## 2026-12-09 对齐 upstream 57c1733（滚动基线）
-- 上游 `lyq1996/rtl9617c-openwrt@refactor` 从 `fe6378c2` 前进到 `57c1733`：
-  PR #20 大改 rtw89（补丁统一为 `backports-7.2` 格式、AP FW 升 `0.27.112`、
-  8192XB 2.4G BB/RFK、8852C AP NCTL/RFK、SER/WFO 竞态），PR #21 修 2.5G
-  10/100M 协商。两板 DTS 未变，PON/面板灯/按键注入脚本继续适用。
-- 个性化补丁仍以**上游规范为首**：共享 `140` 只扩展上游 131 的
-  `rtw89_ap_fw_use_byr_txpwr()` 以覆盖 iFEM rfe 50，不再自带 start_ap 钩子。
-- H10-CU 内核内嵌固件改为直接取上游 `rtw89-ap-firmware` 包内 `0.27.112` blob；
-  `boards/pt1570-h10-cu/firmware/*.bin` 旧副本不再注入，仅作备份。
-- workflow 的 WFO 断言改为按内容（`rtl9617c-wfo.h`）识别：上游 `106` 现为
-  `clear-hisr0`，不能再按文件名当 WFO 补丁。
