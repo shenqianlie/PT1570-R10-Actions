@@ -1,0 +1,11 @@
+# XXMesh（xxxpush/xxmesh）组件配置；由 build-ont-immortalwrt-xxmesh.yml
+# 叠加在 boards/<board>/Config.txt 之后，其余个性化软件基线完全沿用 Config.txt。
+CONFIG_PACKAGE_zmeshd-ir=y
+CONFIG_PACKAGE_zmeshd=y
+CONFIG_PACKAGE_zmesh-ctl=y
+CONFIG_PACKAGE_luci-app-zmesh=y
+CONFIG_PACKAGE_luci-i18n-zmesh-zh-cn=y
+CONFIG_ZMESH_BUILD_FULL=y
+CONFIG_ZMESH_ENABLE_DLOPEN=y
+CONFIG_LUCI_LANG_zh_Hans=y
+# /etc/config/zmesh 默认 option enabled '0'：首次启动不改写预置 wireless/SSID/加密
