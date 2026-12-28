@@ -1,5 +1,5 @@
 #!/bin/bash
-# 三机型共用：拉取 lyq1996/rtl9617c-openwrt@refactor 滚动 HEAD（不锁 SHA）。
+# 两机型共用：拉取 lyq1996/rtl9617c-openwrt@refactor 滚动 HEAD（不锁 SHA）。
 # QoS v2 由 crysister/rtl9617c-packages feed 的 qos-v2 子模块滚动跟踪 main（r10+）。
 # 用法：bash scripts/wf-clone-source.sh /mnt/build_wrt [ref|40位SHA]
 set -e

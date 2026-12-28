@@ -1,0 +1,96 @@
+# CI 改造说明与维护指南
+
+本文件记录参照 [P3TERX/Actions-OpenWrt](https://github.com/P3TERX/Actions-OpenWrt) 对仓库 CI 的整理改造，以及后续日常修改的落点。
+
+## 一、为什么这样改
+
+改造前的问题：
+
+1. `build-ont-unified.yml`（601 行）与 `build-ont-immortalwrt-xxmesh.yml`（643 行）约 **75% 内容重复**，改一次公共逻辑要同步改两处。
+2. 源码断言、defconfig 强制包、镜像负载断言全部内联在 workflow 的 `run: |` 中，单步长达 170 行，无法本地复测、难以定位。
+3. `wb-build-common.sh` 与 `wb-cache.sh` 存在重复的 `emit` / `jobs` / `diagnose`。
+4. README 宣称「3 条 workflow」，实际已有 4 条（xxmesh 入口未记录）；脚本注释残留「三机型」「rtw89-h10/」等历史措辞。
+5. 修改预装包、基线、板型需要同时翻多个 workflow 与脚本，没有单一事实源。
+
+参照上游 P3TERX 的规范做如下对齐：
+
+| P3TERX/Actions-OpenWrt | 本仓库改造后 |
+|---|---|
+| `env:` 集中所有可调参数 | `build-ont-core.yml` 顶部集中 `BUILD_ROOT` / `DIY_P1_SH` / `DIY_P2_SH` 等；变体参数外置到 `scripts/build-variants.sh` |
+| `diy-part1.sh`（feeds 更新前） | `scripts/diy-part1.sh` + `scripts/wf-feeds-update.sh` |
+| `diy-part2.sh`（feeds 安装后） | `scripts/diy-part2.sh` |
+| `.config` 独立配置文件 | `boards/<board>/Config.txt` + `scripts/config-*.txt` + `scripts/packages-*.txt` |
+| 单一 `openwrt-builder.yml` | 单一 `build-ont-core.yml`（`workflow_call`），两条原 dispatch 入口保留为薄入口 |
+| 步骤短小、职责单一 | core 中每个 `run` 基本为一行脚本调用，业务断言全部在 `scripts/` |
+
+## 二、改造后 workflow 层级
+
+```
+build-ont-unified.yml (dispatch, variant=standard)  ─┐
+                                                      ├─> build-ont-core.yml (workflow_call)
+build-ont-immortalwrt-xxmesh.yml (dispatch, variant=xxmesh) ─┘
+build-uboot-youhua.yml (dispatch, 独立 U-Boot)
+tools-regtool.yml (dispatch, 独立工具)
+```
+
+两条固件入口保持**原文件名与原输入项**，不破坏已有 Actions 链接或手动操作习惯；`xxmesh` 入口新增 `xxmesh_ref` 原样保留。
+
+core 的执行阶段（对应 P3TERX 的顺序）：
+
+1. `select` → `scripts/ci-select-boards.sh`（板型清单来自 `scripts/board-variants.sh`）
+2. `Resolve variant and board parameters` → `scripts/ci-resolve-params.sh`
+3. `Free disk space` → `Install build dependencies` → `Clone upstream source and verify baseline`（`scripts/$VARIANT_CLONE_SH` + `scripts/wf-verify-source.sh`）
+4. 恢复缓存（toolchain / ccache / dl，键由 `scripts/wb-cache.sh` 生成）
+5. `Load custom feeds (before update)` → `scripts/wf-feeds-update.sh`（调用 `diy-part1.sh` + `feeds update -a`，保留失败诊断 trap）
+6. `Install feeds and apply feed fixes` → `scripts/wf-feeds.sh`（`feeds install -a` + 校验与修复）
+7. `Load custom configuration (diy-part2.sh)` → `scripts/diy-part2.sh`（`apply.sh` + `apply-common-system.sh` + 可选 xxmesh 注入）
+8. `Configure` → `scripts/wf-configure.sh`
+9. `Verify board assets` → `verify.py` + `scripts/wb-cache.sh check-packages`
+10. `Prepare restored cache` → `Upload config (test_only)` → `Build toolchain` → `Build firmware and verify image`（`scripts/wf-build-firmware.sh`）
+11. 上传产物与日志、保存缓存、生成并发布 Release（`scripts/wf-release-body.sh`）
+
+## 三、断言等价性核对
+
+原 workflow 中所有硬断言均已迁入脚本，无删减：
+
+| 原位置 | 迁入脚本 |
+|---|---|
+| Clone 步骤：rtw89 5G 补丁新旧命名、`rtw89_phy_cap_wiphy_txpwr`、`rtl9617c-wfo.h`、两板 WiFi SSID/不加密 | `scripts/wf-verify-source.sh` |
+| Configure 步骤：两次 defconfig、强制包 re-assert、profile、QoS v1 冲突、时区/NTP、uboot-envtools、无私有 `rtl_ax_ap`、`CONFIG_UIMAGE_FIT_BLK`、Config-final.txt | `scripts/wf-configure.sh`（包列表来自 `scripts/packages-required.txt`；xxmesh 追加 `packages-xxmesh.txt` 与 `config-assert-xxmesh.txt`） |
+| Build firmware 步骤：apk 三公钥、双镜像源、时区/NTP/LAN IP、首页、LAN+DHCP、WiFi、fullcone | `scripts/wf-verify-image.sh`（原已存在部分 + 合并 workflow 内联部分） |
+| Build firmware 步骤：Argon、IPTV v2 文件与 zh-cn `.lmo`、QoS v2 r10+ OAF/PFC、board.d 注册、R10 面板灯、rtw89 AP 固件 | `scripts/wf-verify-image.sh`（新增段） |
+| xxmesh workflow：zmeshd/zmesh-ctl/libzmeshd_ir.so/zmesh.config enabled=0/LuCI 视图与菜单/luci.zmesh/zh-cn `.lmo` | `scripts/wf-verify-xxmesh.sh` |
+| Release 正文 | `scripts/wf-release-body.sh`（文案由 `scripts/build-variants.sh` 提供） |
+
+> 说明：原 `Configure` 分两步断言「re-assert 33 个包」与「断言 17 个包」，现统一为对 `packages-required.txt`（33 个）+ 变体清单在 defconfig 后全量断言，属于等价且更严格的收口。
+
+## 四、日常修改流程
+
+1. **按修改速查表改文件**（见根目录 README），不要往 workflow 里加内联脚本。
+2. **本地语法自检**（仓库根目录）：
+   ```bash
+   for f in scripts/*.sh boards/*/scripts/*.sh; do bash -n "$f"; done
+   python3 -m py_compile scripts/*.py boards/*/scripts/*.py
+   python3 -c "import yaml,glob; [yaml.safe_load(open(f,encoding='utf-8')) for f in glob.glob('.github/workflows/*.yml')]"
+   ```
+3. **CI 护栏验证**：运行对应固件入口，`test_only=true`、`board=all`。确认两板 job 成功且日志出现 `ALL ASSERTIONS PASSED`，检查下载的 `Config-final.txt`。
+4. **正式编译**：`test_only=false`（按需 `create_release=true`）。
+5. **实机回归**：刷机前备份 `factory`，观察温度与 `dmesg | grep -i rtw89`，按 `docs/UPSTREAM-SYNC-POLICY.md` 的清单逐项核对。
+
+## 五、新增构建变体（示例）
+
+1. 在 `scripts/build-variants.sh` 增加一个 `case` 分支，设置 `VARIANT_*` 变量。
+2. 按需新增 `scripts/config-<variant>.txt`、`scripts/config-assert-<variant>.txt`、`scripts/packages-<variant>.txt`、`scripts/wf-verify-<variant>.sh`。
+3. 若需要新 clone 脚本，在 `scripts/` 增加 `wf-clone-<variant>.sh`（需输出 `SOURCE_HASH` / `SOURCE_REF` 到 `GITHUB_ENV`，供 `wb-cache.sh` 计算缓存键）。
+4. 新增一个薄入口 `.github/workflows/build-<variant>.yml`，`uses: ./.github/workflows/build-ont-core.yml` 并传 `variant: <variant>`。
+
+## 六、本地验证镜像断言
+
+`scripts/wf-verify-image.sh` 不依赖 GitHub Actions，可对已解包的 rootfs 目录直接运行公共与板级断言：
+
+```bash
+bash scripts/wf-verify-image.sh <rootfs-dir> pt1570-r10 youhua,pt1570-r10-4ge
+bash scripts/wf-verify-image.sh <rootfs-dir> pt1570-h10-cu youhua,pt1570-h10-cu-2p5g scripts/wf-verify-xxmesh.sh
+```
+
+注意该脚本断言的是本仓库当前基线（含 `rtw8852c_ap_fw.bin`、Argon、IPTV v2、QoS v2 等），用于验证本仓构建产物，而非任意第三方固件。

@@ -62,7 +62,7 @@ grep -qF 'lan) ipad=${ipaddr:-"192.168.1.1"} ;;' "$CFG" \
   || { echo "ERROR: config_generate 默认 LAN IP 不是 192.168.1.1" >&2; exit 1; }
 echo "  OK   config_generate 默认 LAN IP=192.168.1.1（两机型统一）"
 
-# ---- 3. 双公钥（集中资产，覆盖三板各自副本，避免漂移）----
+# ---- 3. 三公钥（集中资产，两机型共用单一副本，避免漂移）----
 mkdir -p "$ROOT/files/etc/apk/keys"
 for k in openwrt-snapshots.pem immortalwrt-25.12.pem openwrt-25.12.pem; do
   cp -f "$HERE/apk-keys/$k" "$ROOT/files/etc/apk/keys/$k"
@@ -117,7 +117,7 @@ grep -q "dispModel+' ('+portClass+' , '+mhzText+' , '+cpuUse+')'" \
   || { echo "ERROR: 首页不应再有独立 CPU 使用率行" >&2; exit 1; }
 echo "  OK   LuCI 首页：温度(CPU+PON) + 型号(网口类别/频率/占用)"
 
-# ---- 7. LAN 默认地址 + DHCPv4 server（首启 uci-defaults，三板一致）----
+# ---- 7. LAN 默认地址 + DHCPv4 server（首启 uci-defaults，两机型一致）----
 mkdir -p "$ROOT/files/etc/uci-defaults"
 cp -f "$HERE/files-common/etc/uci-defaults/98-pt15xx-lan-dhcp" \
       "$ROOT/files/etc/uci-defaults/98-pt15xx-lan-dhcp"

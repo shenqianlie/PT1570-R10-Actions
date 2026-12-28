@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// 三机型共用：luci.rtl9617c-system ubus 状态源（温度 / CPU 频率 / 负载）。
+// 两机型共用：luci.rtl9617c-system ubus 状态源（温度 / CPU 频率 / 负载）。
 'use strict';
 import { readfile, glob } from 'fs';
 

@@ -1,0 +1,36 @@
+# 两机型、所有变体 defconfig 后必须选中的包（CONFIG_PACKAGE_<name>=y）。
+# 修改预装软件基线只需改本清单 + boards/<board>/Config.txt，无需改 workflow。
+# 变体专属增量见 packages-<variant>.txt。
+wpad-openssl
+hostapd-common
+iw
+wireless-tools
+rtl9617c-pon-control
+luci-app-rtl9617c-pon
+luci-app-rtl9617c-pe
+luci-ssl
+uhttpd
+fitblk
+tailscale
+kmod-rtw89-pci
+kmod-rtw89-8852ce
+kmod-rtw89-8192xbe
+kmod-rtl9617c-wfo
+rtl8852ce-ap-firmware
+rtl8192xbe-ap-firmware
+wireless-regdb
+luci-app-rtl9617c-qos-v2
+luci-i18n-rtl9617c-qos-v2-zh-cn
+tc-tiny
+kmod-nft-fullcone
+kmod-gpio-button-hotplug
+luci-theme-argon
+luci-app-rtl9617c-iptv-v2
+luci-i18n-rtl9617c-iptv-v2-zh-cn
+rtp2httpd
+omcproxy
+libatomic
+kmod-usb-storage
+kmod-fs-ext4
+kmod-fs-vfat
+blockd

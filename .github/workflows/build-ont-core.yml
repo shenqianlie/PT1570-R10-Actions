@@ -1,0 +1,303 @@
+#
+# https://github.com/xcc360/PT1570-R10-Actions
+#
+# File: .github/workflows/build-ont-core.yml
+# Description: Shared firmware build core (workflow_call), modeled on P3TERX/Actions-OpenWrt
+#
+# 所有固件构建逻辑只在此维护一次；dispatch 入口见：
+#   build-ont-unified.yml             variant=standard
+#   build-ont-immortalwrt-xxmesh.yml  variant=xxmesh
+# 参数/板型/包清单分别由 scripts/build-variants.sh、scripts/board-variants.sh、
+# scripts/packages-*.txt 集中定义，修改这些文件即可，不必编辑本 workflow。
+#
+
+name: ONT Build Core
+
+on:
+  workflow_call:
+    inputs:
+      variant:
+        description: 'Build variant key (scripts/build-variants.sh)'
+        required: true
+        type: string
+      board:
+        description: 'Board selection (all / board name / + separated)'
+        required: true
+        type: string
+      source_ref:
+        description: 'Upstream ref or SHA override (blank = variant default rolling HEAD)'
+        required: false
+        default: ''
+        type: string
+      xxmesh_ref:
+        description: 'XXMesh ref or SHA override (xxmesh variant only; blank = main HEAD)'
+        required: false
+        default: ''
+        type: string
+      test_only:
+        description: 'Validate config/assets only, no compile'
+        required: false
+        default: true
+        type: boolean
+      create_release:
+        description: 'Publish artifact as GitHub Release'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+# 集中可调参数（参照 P3TERX/Actions-OpenWrt 的 env 约定）
+env:
+  BUILD_ROOT: /mnt/build_wrt
+  DIY_P1_SH: scripts/diy-part1.sh
+  DIY_P2_SH: scripts/diy-part2.sh
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+  DEBIAN_FRONTEND: noninteractive
+  FORCE_UNSAFE_CONFIGURE: 1
+
+jobs:
+  select:
+    name: Resolve boards
+    runs-on: ubuntu-latest
+    outputs:
+      boards: ${{ steps.pick.outputs.boards }}
+    steps:
+      - name: Checkout build assets
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 1
+
+      - name: Expand board selection
+        id: pick
+        shell: bash
+        env:
+          SELECTION: ${{ inputs.board }}
+        run: bash "$GITHUB_WORKSPACE/scripts/ci-select-boards.sh" "$SELECTION"
+
+  build:
+    name: ${{ matrix.board }} / ${{ inputs.variant }}
+    needs: select
+    if: ${{ needs.select.outputs.boards != '[]' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        board: ${{ fromJSON(needs.select.outputs.boards) }}
+    concurrency:
+      group: pt1570-${{ inputs.variant }}-${{ matrix.board }}-${{ github.ref }}
+      cancel-in-progress: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 420
+
+    steps:
+      - name: Checkout build assets
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 1
+
+      - name: Resolve variant and board parameters
+        env:
+          BOARD: ${{ matrix.board }}
+          VARIANT: ${{ inputs.variant }}
+          SOURCE_REF_INPUT: ${{ inputs.source_ref }}
+          XXMESH_REF_INPUT: ${{ inputs.xxmesh_ref }}
+        run: bash "$GITHUB_WORKSPACE/scripts/ci-resolve-params.sh"
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
+                      /usr/local/share/boost /usr/share/swift
+          sudo apt-get clean
+          df -h /
+          sudo mkdir -p "$BUILD_ROOT"
+          sudo chown "$USER:$USER" "$BUILD_ROOT"
+          ln -s "$BUILD_ROOT" "$GITHUB_WORKSPACE/wrt"
+          df -h /mnt
+
+      - name: Install build dependencies
+        run: bash "$GITHUB_WORKSPACE/scripts/wf-install-deps.sh"
+
+      - name: Clone upstream source and verify baseline
+        working-directory: ${{ env.BUILD_ROOT }}
+        run: |
+          set -e
+          bash "$GITHUB_WORKSPACE/scripts/$VARIANT_CLONE_SH" "$BUILD_ROOT" "$SOURCE_REF_INPUT"
+          bash "$GITHUB_WORKSPACE/scripts/wf-verify-source.sh"
+
+      - name: Compute build cache keys
+        id: cachekeys
+        env:
+          BOARD: ${{ env.BOARD }}
+          SOURCE_HASH: ${{ env.SOURCE_HASH }}
+          ASSET_HASH: ${{ env.ASSET_HASH }}
+        run: bash "$GITHUB_WORKSPACE/scripts/wb-cache.sh" key "$BUILD_ROOT"
+
+      - name: Restore toolchain / build cache
+        id: restore_build_cache
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            /mnt/build_wrt/build_dir/toolchain-*
+            /mnt/build_wrt/build_dir/host
+            /mnt/build_wrt/build_dir/stamp
+            /mnt/build_wrt/staging_dir/host
+            /mnt/build_wrt/staging_dir/hostpkg
+            /mnt/build_wrt/staging_dir/toolchain
+          key: ${{ steps.cachekeys.outputs.KEY }}-${{ github.run_id }}
+          restore-keys: |
+            ${{ steps.cachekeys.outputs.PREFIX }}
+
+      - name: Restore ccache
+        id: restore_ccache
+        uses: actions/cache/restore@v6
+        with:
+          path: /mnt/build_wrt/.ccache
+          key: ${{ steps.cachekeys.outputs.CCACHE_KEY }}-${{ github.run_id }}
+          restore-keys: |
+            ${{ steps.cachekeys.outputs.CCACHE_PREFIX }}
+
+      - name: Restore dl cache
+        id: restore_dl
+        uses: actions/cache/restore@v6
+        with:
+          path: /mnt/build_wrt/dl
+          key: ${{ steps.cachekeys.outputs.DL_KEY }}
+          restore-keys: |
+            ${{ steps.cachekeys.outputs.DL_PREFIX }}
+
+      - name: Load custom feeds (before update)
+        working-directory: ${{ env.BUILD_ROOT }}
+        run: bash "$GITHUB_WORKSPACE/scripts/wf-feeds-update.sh"
+
+      - name: Install feeds and apply feed fixes
+        working-directory: ${{ env.BUILD_ROOT }}
+        run: bash "$GITHUB_WORKSPACE/scripts/wf-feeds.sh"
+
+      - name: Load custom configuration (diy-part2.sh)
+        run: bash "$GITHUB_WORKSPACE/$DIY_P2_SH" "$BUILD_ROOT"
+
+      - name: Configure
+        working-directory: ${{ env.BUILD_ROOT }}
+        run: bash "$GITHUB_WORKSPACE/scripts/wf-configure.sh" "$BUILD_ROOT"
+
+      - name: Verify board assets
+        working-directory: ${{ env.BUILD_ROOT }}
+        run: |
+          set -e
+          if [ -n "$VERIFY_SCRIPT" ] && [ -f "$VERIFY_SCRIPT" ]; then
+            SRC_DIR="$BUILD_ROOT" ASSET_DIR="$ASSET_DIR" \
+              GITHUB_WORKSPACE="$GITHUB_WORKSPACE" python3 "$VERIFY_SCRIPT"
+          else
+            echo "::warning::no board verify script; relying on Configure assertions"
+          fi
+          bash "$GITHUB_WORKSPACE/scripts/wb-cache.sh" check-packages "$BUILD_ROOT" "$PROFILE"
+
+      - name: Prepare restored cache for incremental build
+        # Must run AFTER feeds/board injection/defconfig: age fresh files' mtimes,
+        # then refresh cached stamps so make sees an up-to-date toolchain.
+        run: |
+          BOARD="$BOARD" bash "$GITHUB_WORKSPACE/scripts/wb-cache.sh" prepare "$BUILD_ROOT"
+          echo "build_cache_hit=${{ steps.restore_build_cache.outputs.cache-hit }}"
+          echo "ccache_hit=${{ steps.restore_ccache.outputs.cache-hit }}"
+          echo "dl_cache_hit=${{ steps.restore_dl.outputs.cache-hit }}"
+
+      - name: Upload config (test_only)
+        if: ${{ inputs.test_only }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: ${{ matrix.board }}-sysupgrade-config-${{ github.run_number }}
+          path: Config-final.txt
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Build toolchain (cacheable)
+        if: ${{ !inputs.test_only }}
+        working-directory: ${{ env.BUILD_ROOT }}
+        run: |
+          set -o pipefail
+          JOBS=$(bash "$GITHUB_WORKSPACE/scripts/wb-cache.sh" jobs "$BUILD_ROOT")
+          echo "JOBS=$JOBS" >> "$GITHUB_ENV"
+          echo "building toolchain with -j$JOBS"
+          LOG="$GITHUB_WORKSPACE/toolchain-build.log"
+          : > "$LOG"
+          if make -j"$JOBS" toolchain/compile 2>&1 | tee -a "$LOG"; then
+            echo "TOOLCHAIN_PARALLEL_OK=True"
+          else
+            echo "::warning::toolchain 并行构建失败，改用 -j1 V=s 重试并显示详细日志"
+            if ! make -j1 V=s toolchain/compile 2>&1 | tee -a "$LOG"; then
+              echo "::group::TOOLCHAIN BUILD FAILED - last 120 lines"
+              tail -n 120 "$LOG"
+              echo "::endgroup::"
+              grep -E 'Error [0-9]|^make.*Error [0-9]+|error:|No such file|not found|No space left|Killed|undefined reference|FATAL' "$LOG" \
+                | tail -n 8 | while IFS= read -r l; do echo "::error::${l//%/%25}"; done
+              exit 1
+            fi
+            echo "TOOLCHAIN_SERIAL_OK=True"
+          fi
+
+      - name: Save toolchain / build cache
+        if: ${{ !cancelled() && !inputs.test_only }}
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            /mnt/build_wrt/build_dir/toolchain-*
+            /mnt/build_wrt/build_dir/host
+            /mnt/build_wrt/build_dir/stamp
+            /mnt/build_wrt/staging_dir/host
+            /mnt/build_wrt/staging_dir/hostpkg
+            /mnt/build_wrt/staging_dir/toolchain
+          key: ${{ steps.cachekeys.outputs.KEY }}-${{ github.run_id }}
+
+      - name: Build firmware and verify image
+        if: ${{ !inputs.test_only }}
+        run: bash "$GITHUB_WORKSPACE/scripts/wf-build-firmware.sh" "$BUILD_ROOT"
+
+      - name: Upload firmware
+        if: ${{ !inputs.test_only }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: ${{ matrix.board }}-sysupgrade-${{ github.run_number }}
+          path: artifact/*.itb
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload build log (always)
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: ${{ matrix.board }}-sysupgrade-build-log-${{ github.run_number }}
+          path: build.log
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Cache statistics
+        if: ${{ !inputs.test_only }}
+        run: BOARD="$BOARD" bash "$GITHUB_WORKSPACE/scripts/wb-cache.sh" stats "$BUILD_ROOT"
+
+      - name: Save ccache
+        if: ${{ !cancelled() && !inputs.test_only }}
+        uses: actions/cache/save@v6
+        with:
+          path: /mnt/build_wrt/.ccache
+          key: ${{ steps.cachekeys.outputs.CCACHE_KEY }}-${{ github.run_id }}
+
+      - name: Save dl cache
+        if: ${{ !cancelled() && !inputs.test_only }}
+        uses: actions/cache/save@v6
+        with:
+          path: /mnt/build_wrt/dl
+          key: ${{ steps.cachekeys.outputs.DL_KEY }}-${{ github.run_id }}
+
+      - name: Generate release body
+        if: ${{ !inputs.test_only && inputs.create_release }}
+        run: bash "$GITHUB_WORKSPACE/scripts/wf-release-body.sh" release.txt
+
+      - name: Publish release
+        if: ${{ !inputs.test_only && inputs.create_release }}
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ matrix.board }}-sysupgrade-${{ github.run_number }}
+          name: ${{ matrix.board }} sysupgrade (${{ github.run_number }})
+          files: artifact/*.itb
+          body_path: release.txt

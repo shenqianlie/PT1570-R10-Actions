@@ -1,5 +1,5 @@
 #!/bin/bash
-# 三机型共用：安装 OpenWrt 编译依赖。
+# 两机型共用：安装 OpenWrt 编译依赖。
 # 2026-11-30：GitHub runner 的 ubuntu apt 源偶发 503 / Connection failed
 # （run 46425425932 的 H10 job 因此失败），改为重试 + 清华镜像兜底。
 set -e
@@ -42,4 +42,4 @@ else
   echo "::error::runner 缺 rustup，无法补 aarch64-unknown-linux-musl std" >&2
   exit 1
 fi
-echo "  OK   编译依赖安装完成（三机型共用）"
+echo "  OK   编译依赖安装完成（两机型共用）"

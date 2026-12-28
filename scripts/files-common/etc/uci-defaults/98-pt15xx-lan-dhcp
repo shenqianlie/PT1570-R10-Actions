@@ -1,5 +1,5 @@
 #!/bin/sh
-# PT15xx 三机型首启统一：LAN 默认 192.168.1.1/24 + 显式启用 dnsmasq DHCPv4。
+# PT15xx 两机型首启统一：LAN 默认 192.168.1.1/24 + 显式启用 dnsmasq DHCPv4。
 #
 # 1) LAN 地址：2026-12-04 用户指定改回默认 192.168.1.1/24。config_generate
 #    编译期已把出厂默认改为 192.168.1.1；本脚本负责已刷机/保留配置升级的用户——
@@ -13,7 +13,7 @@
 #
 # 本脚本在首次启动时执行一次（uci-defaults 机制执行后自删）。
 
-# ---- 1. LAN 默认地址（三机型统一 192.168.1.1/24）----
+# ---- 1. LAN 默认地址（两机型统一 192.168.1.1/24）----
 [ -f /etc/config/network ] && {
   lan_ip=$(uci -q get network.lan.ipaddr)
   case "$lan_ip" in

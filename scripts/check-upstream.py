@@ -33,10 +33,13 @@ def branch_head(repo, branch):
 
 
 def local_policy():
-    wf = (ROOT / ".github/workflows/build-ont-unified.yml").read_text(encoding="utf-8")
-    rolling = ("inputs.source_ref" in wf and "REF='refactor'" in wf)
-    pinned = re.findall(r"DEFAULT_REF='([0-9a-f]{40})'", wf)
-    pinned += re.findall(r"inputs\.source_ref \|\| '([0-9a-f]{40})'", wf)
+    # 变体默认 ref 的唯一事实源是 scripts/build-variants.sh；
+    # 入口 workflow 只声明 inputs.source_ref，构建实现统一在 build-ont-core.yml。
+    variants = (ROOT / "scripts/build-variants.sh").read_text(encoding="utf-8")
+    core = (ROOT / ".github/workflows/build-ont-core.yml").read_text(encoding="utf-8")
+    standard = variants.split("standard)", 1)[1].split("xxmesh)", 1)[0]
+    rolling = ("inputs.source_ref" in core and "VARIANT_DEFAULT_REF='refactor'" in standard)
+    pinned = re.findall(r"VARIANT_DEFAULT_REF='([0-9a-f]{40})'", variants)
     ub = (ROOT / ".github/workflows/build-uboot-youhua.yml").read_text(encoding="utf-8")
     uboot = re.search(r"inputs\.uboot_ref \|\| '([0-9a-f]{40})'", ub)
     if not uboot:

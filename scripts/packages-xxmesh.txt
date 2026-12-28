@@ -1,0 +1,6 @@
+# xxmesh 变体额外强制包（叠加在 packages-required.txt 之上）。
+zmeshd-ir
+zmeshd
+zmesh-ctl
+luci-app-zmesh
+luci-i18n-zmesh-zh-cn

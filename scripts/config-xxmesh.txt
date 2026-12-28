@@ -1,4 +1,4 @@
-# XXMesh（xxxpush/xxmesh）组件配置；由 build-ont-immortalwrt-xxmesh.yml
+# XXMesh（xxxpush/xxmesh）组件配置；由 build-ont-core.yml 在 variant=xxmesh 时加载
 # 叠加在 boards/<board>/Config.txt 之后，其余个性化软件基线完全沿用 Config.txt。
 CONFIG_PACKAGE_zmeshd-ir=y
 CONFIG_PACKAGE_zmeshd=y

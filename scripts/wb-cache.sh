@@ -1,8 +1,12 @@
 #!/bin/bash
-# Shared cache helpers for the unified PT1570 rtw89 workflow.
+# PT1570 两机型共用 CI helper：缓存键/恢复准备/编译并行度/错误诊断/包闭包检查。
+# 合并原 wb-build-common.sh 的 check-packages，消除两份重复的 emit/jobs/diagnose。
 # Usage:
 #   BOARD=pt1570-r10 bash scripts/wb-cache.sh key ROOT
 #   BOARD=pt1570-r10 bash scripts/wb-cache.sh prepare ROOT
+#   BOARD=pt1570-r10 bash scripts/wb-cache.sh jobs ROOT
+#   BOARD=pt1570-r10 bash scripts/wb-cache.sh check-packages ROOT PROFILE
+#   BOARD=pt1570-r10 bash scripts/wb-cache.sh diagnose LOG
 #   BOARD=pt1570-r10 bash scripts/wb-cache.sh stats ROOT
 set -e
 
@@ -119,6 +123,55 @@ case "$CMD" in
     grep -nE '(^|[[:space:]])(ERROR:|error:|\*\*\* .*Error [0-9]+|make(\[[0-9]+\])?: \*\*\*)|unable to select packages|no such package|Image too big|not found' \
       "$LOG" | tail -40 || echo '(no ERROR/Error line matched)'
     echo "::endgroup::"
+    ;;
+
+  check-packages)
+    PROFILE="${1:-youhua_pt1570_h10_cu_2p5g}"
+    TI="$ROOT/tmp/.targetinfo"
+    if [ ! -f "$TI" ]; then
+      echo "::error::missing $TI -- defconfig did not run successfully"
+      exit 1
+    fi
+    DEVPKGS=$(awk -v p="DEVICE_${PROFILE}" '
+      $0 == "Target-Profile: " p { f = 1; next }
+      f && /^Target-Profile:/ { f = 0 }
+      f && /^Target-Profile-Packages:/ { sub(/^Target-Profile-Packages:[ \t]*/, ""); print; exit }
+    ' "$TI")
+    if [ -z "$DEVPKGS" ]; then
+      echo "::warning::$TI has no Target-Profile-Packages for DEVICE_${PROFILE}"
+      grep '^Target-Profile: ' "$TI" | sed 's/^/    /' | head -20 || true
+      exit 0
+    fi
+
+    MISS_DEV=""
+    MOD_ONLY=""
+    CHK=0
+    for p in $DEVPKGS; do
+      case "$p" in -*) continue ;; esac
+      p=${p%%:*}
+      CHK=$((CHK + 1))
+      if grep -qx "CONFIG_PACKAGE_${p}=y" "$ROOT/.config"; then
+        continue
+      elif grep -qx "CONFIG_PACKAGE_${p}=m" "$ROOT/.config"; then
+        MOD_ONLY="$MOD_ONLY $p"
+      else
+        MISS_DEV="$MISS_DEV $p"
+      fi
+    done
+
+    if [ -n "$MOD_ONLY" ]; then
+      echo "::warning::DEVICE_PACKAGES built as =m (not installed by default):$MOD_ONLY"
+    fi
+    if [ -n "$MISS_DEV" ]; then
+      echo "::error::DEVICE_PACKAGES of ${PROFILE} were not selected:$MISS_DEV"
+      echo "::error::image assembly will fail at target/linux/install; failing early."
+      for p in $MISS_DEV; do
+        echo "  - $p: packageinfo=$(grep -c "^Package: ${p}\$" "$ROOT/tmp/.packageinfo" 2>/dev/null || echo 0)"
+        echo "    kconfig=$(grep -c "config PACKAGE_${p}\$" "$ROOT/tmp/.config-package.in" 2>/dev/null || echo 0)"
+      done
+      exit 1
+    fi
+    echo "device package closure OK: ${CHK} DEVICE_PACKAGES entries selected"
     ;;
 
   stats)

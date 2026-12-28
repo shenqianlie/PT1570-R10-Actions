@@ -1,5 +1,8 @@
 #!/bin/bash
-# 两机型共用：feeds update/install + rpcd exec 插件权限/CRLF 归一化。
+# 两机型共用：feeds update 之后的修复、校验与安装（含 rpcd exec 权限/CRLF 归一化）。
+# `feeds.conf.default` 的调整见 diy-part1.sh；本脚本在 `./scripts/feeds update -a`
+# 之后、`diy-part2.sh` 之前运行。
+# 用法：cd /mnt/build_wrt && bash "$GITHUB_WORKSPACE/scripts/wf-feeds.sh"
 set -e
 LOG="$GITHUB_WORKSPACE/step-feeds.log"
 : > "$LOG"
@@ -21,25 +24,6 @@ trap '
   fi
 ' EXIT
 
-echo "STEP: ensure kenzok8 feed (luci-theme-argon provider, rolling HEAD)"
-# lyq1996 refactor >= 3208b1c (PR#18 hardening) removed the kenzok8 feed.
-# Both PT15xx profiles select CONFIG_PACKAGE_luci-theme-argon=y; without the
-# feed `make defconfig` silently drops the symbol. Re-add it WITHOUT a SHA pin
-# so each build tracks the kenzok8 master HEAD (Argon 3.2.1+). Correctness is
-# guaranteed by the downstream assertions: package present in feed + theme
-# static dir present in the built image. If a future kenzok8 revision breaks
-# the build, pin by appending ^<sha> to the src-git line below.
-if grep -q '^src-git kenzok8 ' feeds.conf.default; then
-  # strip any leftover ^<sha> pin -> rolling
-  sed -i 's#\(^src-git kenzok8 [^ ]*\)\^.*$#\1#' feeds.conf.default
-  echo "  OK   kenzok8 feed set to rolling HEAD"
-else
-  echo 'src-git kenzok8 https://github.com/kenzok8/openwrt-packages.git' >> feeds.conf.default
-  echo "  OK   re-added kenzok8 feed (rolling HEAD) for luci-theme-argon"
-fi
-
-echo "STEP: feeds update -a"
-./scripts/feeds update -a
 echo "STEP: verify luci-theme-argon feed package present"
 [ -d feeds/kenzok8/luci-theme-argon ] \
   || { echo "::error::kenzok8 feed 缺 luci-theme-argon，固件将无 Argon 主题"; exit 1; }
