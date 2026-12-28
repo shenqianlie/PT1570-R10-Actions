@@ -1,4 +1,4 @@
-# xxmesh 变体额外强制包（叠加在 packages-required.txt 之上）。
+# xxmesh 额外强制包（两条固件基线均叠加在 packages-required.txt 之上）。
 zmeshd-ir
 zmeshd
 zmesh-ctl

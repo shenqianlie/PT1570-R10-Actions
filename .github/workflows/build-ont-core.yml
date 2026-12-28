@@ -5,8 +5,8 @@
 # Description: Shared firmware build core (workflow_call), modeled on P3TERX/Actions-OpenWrt
 #
 # 所有固件构建逻辑只在此维护一次；dispatch 入口见：
-#   build-ont-unified.yml             variant=standard
-#   build-ont-immortalwrt-xxmesh.yml  variant=xxmesh
+#   build-ont-openwrt-xxmesh.yml      variant=openwrt-xxmesh
+#   build-ont-immortalwrt-xxmesh.yml  variant=immortalwrt-xxmesh
 # 参数/板型/包清单分别由 scripts/build-variants.sh、scripts/board-variants.sh、
 # scripts/packages-*.txt 集中定义，修改这些文件即可，不必编辑本 workflow。
 #
@@ -30,7 +30,7 @@ on:
         default: ''
         type: string
       xxmesh_ref:
-        description: 'XXMesh ref or SHA override (xxmesh variant only; blank = main HEAD)'
+        description: 'XXMesh ref or SHA override (both xxmesh variants; blank = main HEAD)'
         required: false
         default: ''
         type: string
@@ -206,7 +206,7 @@ jobs:
         if: ${{ inputs.test_only }}
         uses: actions/upload-artifact@v6
         with:
-          name: ${{ matrix.board }}-sysupgrade-config-${{ github.run_number }}
+          name: ${{ env.FW_STEM }}-config-${{ github.run_number }}
           path: Config-final.txt
           if-no-files-found: error
           retention-days: 30
@@ -257,7 +257,7 @@ jobs:
         if: ${{ !inputs.test_only }}
         uses: actions/upload-artifact@v6
         with:
-          name: ${{ matrix.board }}-sysupgrade-${{ github.run_number }}
+          name: ${{ env.FW_STEM }}
           path: artifact/*.itb
           if-no-files-found: error
           retention-days: 30
@@ -266,7 +266,7 @@ jobs:
         if: ${{ always() }}
         uses: actions/upload-artifact@v6
         with:
-          name: ${{ matrix.board }}-sysupgrade-build-log-${{ github.run_number }}
+          name: ${{ env.FW_STEM }}-build-log-${{ github.run_number }}
           path: build.log
           if-no-files-found: warn
           retention-days: 30
@@ -297,7 +297,7 @@ jobs:
         if: ${{ !inputs.test_only && inputs.create_release }}
         uses: softprops/action-gh-release@v3
         with:
-          tag_name: ${{ matrix.board }}-sysupgrade-${{ github.run_number }}
-          name: ${{ matrix.board }} sysupgrade (${{ github.run_number }})
+          tag_name: ${{ env.FW_STEM }}
+          name: ${{ env.FW_STEM }}
           files: artifact/*.itb
           body_path: release.txt

@@ -37,7 +37,7 @@ def local_policy():
     # 入口 workflow 只声明 inputs.source_ref，构建实现统一在 build-ont-core.yml。
     variants = (ROOT / "scripts/build-variants.sh").read_text(encoding="utf-8")
     core = (ROOT / ".github/workflows/build-ont-core.yml").read_text(encoding="utf-8")
-    standard = variants.split("standard)", 1)[1].split("xxmesh)", 1)[0]
+    standard = variants.split("openwrt-xxmesh)", 1)[1].split("immortalwrt-xxmesh)", 1)[0]
     rolling = ("inputs.source_ref" in core and "VARIANT_DEFAULT_REF='refactor'" in standard)
     pinned = re.findall(r"VARIANT_DEFAULT_REF='([0-9a-f]{40})'", variants)
     ub = (ROOT / ".github/workflows/build-uboot-youhua.yml").read_text(encoding="utf-8")

@@ -54,7 +54,7 @@ jobs:
   build:
     uses: ./.github/workflows/build-ont-core.yml
     with:
-      variant: xxmesh
+      variant: immortalwrt-xxmesh
       board: ${{ inputs.board }}
       source_ref: ${{ inputs.source_ref }}
       xxmesh_ref: ${{ inputs.xxmesh_ref }}

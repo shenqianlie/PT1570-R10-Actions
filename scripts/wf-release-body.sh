@@ -6,7 +6,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 OUT="${1:-release.txt}"
 # shellcheck source=build-variants.sh
 source "$ROOT/scripts/build-variants.sh"
-variant_load "${VARIANT_NAME:-standard}"
+variant_load "${VARIANT_NAME:-openwrt-xxmesh}"
 
 expand() {
   local s="$1"
@@ -18,7 +18,8 @@ expand() {
 }
 
 {
-  echo "Firmware: \`${BOARD}-sysupgrade.itb\` — SHA256 \`${FW_SHA256:-}\`"
+  echo "Firmware: \`${FW_NAME:-}\` — SHA256 \`${FW_SHA256:-}\`"
+  echo "Build: \`${VARIANT_NAME}\` / \`${BOARD}\` / \`${BUILD_TS:-}\` (Asia/Shanghai)"
   echo "板级支持：上游官方（profile \`${PROFILE}\` / DTS \`${DTS}\` / compatible \`${COMPAT}\`），本仓库不再注入 exp 变体。"
   expand "$VARIANT_RELEASE_BASE"
   expand "$VARIANT_RELEASE_NOTE"

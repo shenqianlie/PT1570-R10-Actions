@@ -1,4 +1,4 @@
-# xxmesh 变体 defconfig 后必须存在的 .config 符号（每行一条）。
+# xxmesh defconfig 后必须存在的 .config 符号（两条固件基线均断言，每行一条）。
 CONFIG_ZMESH_BUILD_FULL=y
 CONFIG_ZMESH_ENABLE_DLOPEN=y
 CONFIG_LUCI_LANG_zh_Hans=y

@@ -26,14 +26,14 @@
 ## 二、改造后 workflow 层级
 
 ```
-build-ont-unified.yml (dispatch, variant=standard)  ─┐
-                                                      ├─> build-ont-core.yml (workflow_call)
-build-ont-immortalwrt-xxmesh.yml (dispatch, variant=xxmesh) ─┘
+build-ont-openwrt-xxmesh.yml (dispatch, variant=openwrt-xxmesh) ─────┐
+                                                                     ├─> build-ont-core.yml (workflow_call)
+build-ont-immortalwrt-xxmesh.yml (dispatch, variant=immortalwrt-xxmesh) ┘
 build-uboot-youhua.yml (dispatch, 独立 U-Boot)
 tools-regtool.yml (dispatch, 独立工具)
 ```
 
-两条固件入口保持**原文件名与原输入项**，不破坏已有 Actions 链接或手动操作习惯；`xxmesh` 入口新增 `xxmesh_ref` 原样保留。
+两条固件入口均默认集成 xxmesh（`xxmesh_ref` 均为可选输入），仅上游基座不同；`build-ont-unified.yml` 已更名为 `build-ont-openwrt-xxmesh.yml`。产物沿用上游镜像名并追加北京时间后缀 `BUILD_TS`（`scripts/ci-resolve-params.sh` 生成，`wf-build-firmware.sh` 落盘，core 同步用于 artifact 与 Release tag）。
 
 core 的执行阶段（对应 P3TERX 的顺序）：
 
@@ -43,7 +43,7 @@ core 的执行阶段（对应 P3TERX 的顺序）：
 4. 恢复缓存（toolchain / ccache / dl，键由 `scripts/wb-cache.sh` 生成）
 5. `Load custom feeds (before update)` → `scripts/wf-feeds-update.sh`（调用 `diy-part1.sh` + `feeds update -a`，保留失败诊断 trap）
 6. `Install feeds and apply feed fixes` → `scripts/wf-feeds.sh`（`feeds install -a` + 校验与修复）
-7. `Load custom configuration (diy-part2.sh)` → `scripts/diy-part2.sh`（`apply.sh` + `apply-common-system.sh` + 可选 xxmesh 注入）
+7. `Load custom configuration (diy-part2.sh)` → `scripts/diy-part2.sh`（`apply.sh` + `apply-common-system.sh` + xxmesh 注入）
 8. `Configure` → `scripts/wf-configure.sh`
 9. `Verify board assets` → `verify.py` + `scripts/wb-cache.sh check-packages`
 10. `Prepare restored cache` → `Upload config (test_only)` → `Build toolchain` → `Build firmware and verify image`（`scripts/wf-build-firmware.sh`）

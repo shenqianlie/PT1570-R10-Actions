@@ -1,15 +1,17 @@
 #
 # https://github.com/xcc360/PT1570-R10-Actions
 #
-# File: .github/workflows/build-ont-unified.yml
-# Description: Dispatch entry for standard baseline (lyq1996/rtl9617c-openwrt@refactor)
+# File: .github/workflows/build-ont-openwrt-xxmesh.yml
+# Description: Dispatch entry for OpenWrt + xxmesh (ZMesh) baseline
 #
-# 固件标准基线入口；具体构建步骤统一在 build-ont-core.yml，
-# 修改板型 / 变体 / 强制包清单请改 scripts/board-variants.sh、
-# scripts/build-variants.sh、scripts/packages-required.txt。
+# 上游基座：lyq1996/rtl9617c-openwrt@refactor（滚动 HEAD，2.5G 正解架构 / WFO / DeepQ）
+# Mesh 组件：xxxpush/xxmesh@main（zmeshd + LuCI + zh-cn，默认 enabled=0）
+# 具体构建步骤统一在 build-ont-core.yml；变体差异集中在 scripts/build-variants.sh、
+# scripts/config-xxmesh.txt、scripts/config-assert-xxmesh.txt、scripts/packages-xxmesh.txt、
+# scripts/wf-verify-xxmesh.sh。
 #
 
-name: ONT-UNIFIED-Build
+name: ONT-OPENWRT-XXMESH-Build
 
 on:
   workflow_dispatch:
@@ -26,6 +28,11 @@ on:
           - pt1570-h10-cu
       source_ref:
         description: 'Upstream ref or SHA override (blank = latest lyq1996/rtl9617c-openwrt@refactor HEAD, rolling)'
+        required: false
+        default: ''
+        type: string
+      xxmesh_ref:
+        description: 'XXMesh (xxxpush/xxmesh) ref or SHA override (blank = latest main HEAD, rolling)'
         required: false
         default: ''
         type: string
@@ -47,8 +54,9 @@ jobs:
   build:
     uses: ./.github/workflows/build-ont-core.yml
     with:
-      variant: standard
+      variant: openwrt-xxmesh
       board: ${{ inputs.board }}
       source_ref: ${{ inputs.source_ref }}
+      xxmesh_ref: ${{ inputs.xxmesh_ref }}
       test_only: ${{ inputs.test_only }}
       create_release: ${{ inputs.create_release }}

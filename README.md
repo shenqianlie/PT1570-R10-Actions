@@ -6,7 +6,7 @@ CI 结构参照 [P3TERX/Actions-OpenWrt](https://github.com/P3TERX/Actions-OpenW
 
 维护范围：**PT1570-R10**（4×GE）、**PT1570-H10-CU**（联通 1×2.5GE + 3×GE）。PT1500-H10 光猫已不在维护范围内（历史记录见 [`docs/PROJECT-HISTORY-20261117.md`](docs/PROJECT-HISTORY-20261117.md)）。
 
-默认固件基线：`standard` = `lyq1996/rtl9617c-openwrt@refactor` 滚动 HEAD；`xxmesh` = `crysister/rtl9617c-immortalwrt@master` + `xxxpush/xxmesh@main`（zmesh 默认 `enabled=0`）。QoS v2 / IPTV v2 由 `crysister/rtl9617c-packages` feed 滚动跟踪。同步策略见 [`docs/UPSTREAM-SYNC-POLICY.md`](docs/UPSTREAM-SYNC-POLICY.md)。
+两条固件基线**均集成 xxmesh**（`xxxpush/xxmesh@main`，zmesh 默认 `enabled=0`，不接管预置 Wi-Fi）：`openwrt-xxmesh` = `lyq1996/rtl9617c-openwrt@refactor` 滚动 HEAD + xxmesh；`immortalwrt-xxmesh` = `crysister/rtl9617c-immortalwrt@master` 滚动 HEAD + xxmesh。QoS v2 / IPTV v2 由 `crysister/rtl9617c-packages` feed 滚动跟踪。同步策略见 [`docs/UPSTREAM-SYNC-POLICY.md`](docs/UPSTREAM-SYNC-POLICY.md)。
 
 ## 构建通道
 
@@ -15,8 +15,8 @@ CI 结构参照 [P3TERX/Actions-OpenWrt](https://github.com/P3TERX/Actions-OpenW
 | Workflow | 角色 | 说明 |
 |---|---|---|
 | `build-ont-core.yml` | **固件构建核心**（`workflow_call`） | 唯一固件构建实现；按 `variant` 从配置表读参数，不直接在 Actions 页面运行 |
-| `build-ont-unified.yml` | 固件入口：`standard` | 调用 core，`variant=standard`；仅两板，`board` 可选单板或两板全选 |
-| `build-ont-immortalwrt-xxmesh.yml` | 固件入口：`xxmesh` | 调用 core，`variant=xxmesh`；额外暴露 `xxmesh_ref` |
+| `build-ont-openwrt-xxmesh.yml` | 固件入口：`openwrt-xxmesh` | 调用 core，OpenWrt 基线 + xxmesh；暴露 `xxmesh_ref` |
+| `build-ont-immortalwrt-xxmesh.yml` | 固件入口：`immortalwrt-xxmesh` | 调用 core，ImmortalWrt 基线 + xxmesh；暴露 `xxmesh_ref` |
 | `build-uboot-youhua.yml` | U-Boot 独立入口 | `board=both` 一次构建 R10 / H10-CU 两块板 |
 | `tools-regtool.yml` | 诊断工具入口 | 仅 artifact |
 
@@ -31,7 +31,7 @@ CI 结构参照 [P3TERX/Actions-OpenWrt](https://github.com/P3TERX/Actions-OpenW
 常用输入：
 
 - `source_ref`：留空即拉当前 `variant` 的默认滚动 HEAD；填分支或 40 位 SHA 仅用于复现/回退。
-- `xxmesh_ref`（仅 xxmesh 入口）：留空拉 `xxxpush/xxmesh@main` HEAD；可填 ref 或 SHA。
+- `xxmesh_ref`（两条固件入口）：留空拉 `xxxpush/xxmesh@main` HEAD；可填 ref 或 SHA。
 - `test_only`：默认 `true`，只跑注入、defconfig、静态护栏并上传 `Config-final.txt`；正式出包须置 `false`。
 - `create_release`：正式构建后发布 Release。
 
@@ -57,15 +57,15 @@ CI 结构参照 [P3TERX/Actions-OpenWrt](https://github.com/P3TERX/Actions-OpenW
 
 ## 产物约定
 
-两板统一产出 `<board>-sysupgrade.itb`；artifact/release 只含 sysupgrade 固件，诊断附件单独命名 `<board>-sysupgrade-{config,build-log}-<run>`；固件 SHA256 写入 Release 正文。
+产物保留上游原始镜像名并追加北京时间后缀：`<openwrt|immortalwrt>-taurus-generic-<profile>-squashfs-sysupgrade-<YYYYMMDD-HHMM>.itb`（如 `openwrt-taurus-generic-youhua_pt1570_r10_4ge-squashfs-sysupgrade-20261228-2115.itb`）。两条入口通过 `openwrt-` / `immortalwrt-` 前缀与构建时间区分；artifact 名与 Release tag 取同一去后缀 stem，诊断附件为 `<stem>-{config,build-log}-<run>`；固件 SHA256 写入 Release 正文。
 
 ## 目录约定
 
 ```
 .github/workflows/
   build-ont-core.yml          固件构建核心（workflow_call，唯一构建实现）
-  build-ont-unified.yml       固件入口 standard（薄入口）
-  build-ont-immortalwrt-xxmesh.yml  固件入口 xxmesh（薄入口）
+  build-ont-openwrt-xxmesh.yml       固件入口 openwrt-xxmesh（薄入口）
+  build-ont-immortalwrt-xxmesh.yml   固件入口 immortalwrt-xxmesh（薄入口）
   build-uboot-youhua.yml      U-Boot 入口
   tools-regtool.yml           诊断工具 regtool 入口（仅 artifact）
 boards/<board>/               各板 Config.txt / scripts / files/etc/config/wireless
@@ -107,12 +107,12 @@ docs/                         历史记录、同步策略与维护指南
 | [P3TERX/Actions-OpenWrt](https://github.com/P3TERX/Actions-OpenWrt) | CI 结构与脚本钩子规范参考（MIT） | https://github.com/P3TERX/Actions-OpenWrt |
 | OpenWrt | 基础发行版与构建系统 | https://github.com/openwrt/openwrt |
 | ImmortalWrt | 25.12 源与 apk 公钥/镜像参考 | https://github.com/immortalwrt/immortalwrt |
-| `lyq1996/rtl9617c-openwrt` | `standard` 源码基线（refactor 分支，2.5G 正解架构、WFO/DeepQ 等） | https://github.com/lyq1996/rtl9617c-openwrt |
+| `lyq1996/rtl9617c-openwrt` | `openwrt-xxmesh` 源码基线（refactor 分支，2.5G 正解架构、WFO/DeepQ 等） | https://github.com/lyq1996/rtl9617c-openwrt |
 | `lyq1996/rtl9617c-uboot` | U-Boot / FIT 启动链来源 | https://github.com/lyq1996/rtl9617c-uboot |
 | `crysister/rtl9617c-packages` | PON / LuCI / QoS feed，`feeds update -a` 滚动跟踪 | https://github.com/crysister/rtl9617c-packages |
 | `crysister/luci-app-rtl9617c-qos-v2` | QoS v2（r10 修复 OAF 括号解析导致的启动 OOM） | https://github.com/crysister/luci-app-rtl9617c-qos-v2 |
-| `crysister/rtl9617c-immortalwrt` | `xxmesh` 变体源码基线（WFO ABI v3） | https://github.com/crysister/rtl9617c-immortalwrt |
-| `xxxpush/xxmesh` | `xxmesh` 变体的 zmesh / LuCI / 中文语言包 | https://github.com/xxxpush/xxmesh |
+| `crysister/rtl9617c-immortalwrt` | `immortalwrt-xxmesh` 变体源码基线（WFO ABI v3） | https://github.com/crysister/rtl9617c-immortalwrt |
+| `xxxpush/xxmesh` | 两条固件基线共用的 zmesh / LuCI / 中文语言包 | https://github.com/xxxpush/xxmesh |
 
 感谢 **lyq1996** 提供并持续维护 RTL9617C OpenWrt / U-Boot 主线；感谢 **crysister** 维护 rtl9617c packages feed、PON/LuCI 与 QoS v2；感谢 **oenhu** 贡献 QoS v2 r10 的 OAF 括号解析修复；感谢 **P3TERX** 的 Actions-OpenWrt 模板；同时感谢 OpenWrt / ImmortalWrt 社区。没有这些上游工作，本项目两机型固件无法成型。
 

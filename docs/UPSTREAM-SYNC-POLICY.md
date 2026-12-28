@@ -3,12 +3,12 @@
 ## 策略
 
 两块板（PT1570-H10-CU、PT1570-R10）**不再锁定任何 OpenWrt 提交**：
-`.github/workflows/build-ont-unified.yml` 默认 `source_ref` 为空，clone 由
+`.github/workflows/build-ont-openwrt-xxmesh.yml` 默认 `source_ref` 为空，clone 由
 `scripts/wf-clone-source.sh` 使用 `git fetch --depth=1 origin "$REF"` + `FETCH_HEAD`
 执行，**每次编译都拉取 `lyq1996/rtl9617c-openwrt@refactor` 最新 HEAD**。
 仅在需要复现/回退时，手动在 workflow 输入里填 40 位 SHA 覆盖；正式编译默认不填。
-`xxmesh` 变体同理，由 `scripts/build-variants.sh` 指定 `master` 滚动 HEAD 与
-上游仓库 URL，统一复用 `scripts/wf-clone-source.sh` 拉取。
+`immortalwrt-xxmesh` 变体同理，由 `scripts/build-variants.sh` 指定 `master` 滚动 HEAD 与
+上游仓库 URL，统一复用 `scripts/wf-clone-source.sh` 拉取。两条基线均默认集成 xxmesh。
 
 U-Boot 仍独立跟踪 `lyq1996/rtl9617c-uboot@main` 并保留固定 ref（涉及 BL2/BL31 与
 设备专用 stock，不能随 HEAD 漂移），仅在真实有新提交且验证通过后更新。
@@ -23,8 +23,8 @@ DTS/2.5G 架构防回退、包闭包、双公钥/双镜像源、时区/NTP、LuC
 
 | 项目 | 位置 | 当前策略 |
 |---|---|---|
-| 两板 OpenWrt 源码（standard） | `scripts/build-variants.sh` + `scripts/wf-clone-source.sh` | **滚动** `refactor` HEAD；`source_ref` 可临时覆盖 |
-| 两板 OpenWrt 源码（xxmesh） | `scripts/build-variants.sh` + `scripts/wf-clone-source.sh` | **滚动** `master` HEAD；`source_ref` 可临时覆盖 |
+| 两板 OpenWrt 源码（openwrt-xxmesh） | `scripts/build-variants.sh` + `scripts/wf-clone-source.sh` | **滚动** `refactor` HEAD；`source_ref` 可临时覆盖 |
+| 两板 ImmortalWrt 源码（immortalwrt-xxmesh） | `scripts/build-variants.sh` + `scripts/wf-clone-source.sh` | **滚动** `master` HEAD；`source_ref` 可临时覆盖 |
 | XXMesh 组件 | `scripts/wf-add-xxmesh.sh` | **滚动** `main` HEAD；`xxmesh_ref` 可临时覆盖 |
 | PON/LuCI feed | `scripts/diy-part1.sh` + `scripts/wf-feeds-update.sh` | 滚动 `main`，不锁 SHA |
 | U-Boot | `.github/workflows/build-uboot-youhua.yml` 的 `uboot_ref` | 固定 `ab92a00e42b2629717320bcbdeffb79d8e96dc2d`（2026-12-23 main HEAD） |

@@ -11,7 +11,7 @@ source "$ROOT/scripts/board-variants.sh"
 source "$ROOT/scripts/build-variants.sh"
 
 board_load "${BOARD:-}"
-variant_load "${VARIANT:-standard}"
+variant_load "${VARIANT:-openwrt-xxmesh}"
 
 ASSET_DIR="$GITHUB_WORKSPACE/boards/$BOARD"
 [ -d "$ASSET_DIR" ] \
@@ -23,14 +23,30 @@ for f in "$CONFIG_FILE" "$APPLY_SCRIPT"; do
   [ -f "$f" ] || { echo "::error::missing asset $f" >&2; exit 1; }
 done
 [ -f "$VERIFY_SCRIPT" ] || VERIFY_SCRIPT=''
-ASSET_HASH=$(find "$ASSET_DIR" -type f -not -path '*/.git/*' \
-  -exec sha256sum {} + | sort | sha256sum | cut -d' ' -f1)
+ASSET_HASH=$(python3 - "$ASSET_DIR" <<'PY'
+import hashlib, os, sys
+root = sys.argv[1]
+h = hashlib.sha256()
+for dp, dns, fns in os.walk(root):
+    dns[:] = [d for d in dns if d != '.git']
+    for f in sorted(fns):
+        p = os.path.join(dp, f)
+        h.update(os.path.relpath(p, root).replace('\\', '/').encode())
+        with open(p, 'rb') as fh:
+            h.update(hashlib.sha256(fh.read()).digest())
+print(h.hexdigest())
+PY
+)
 
 REF="${SOURCE_REF_INPUT:-}"
 [ -n "$REF" ] || REF="$VARIANT_DEFAULT_REF"
 
+# 单次 job 统一的北京时间后缀；build/upload/release 全程复用，避免跨分钟漂移
+BUILD_TS="$(python3 -c 'from datetime import datetime, timezone, timedelta; print(datetime.now(timezone(timedelta(hours=8))).strftime("%Y%m%d-%H%M"))')"
+
 {
   echo "BOARD=$BOARD"
+  echo "BUILD_TS=$BUILD_TS"
   echo "VARIANT_NAME=$VARIANT_NAME"
   echo "VARIANT_DESC=$VARIANT_DESC"
   echo "PROFILE=$BOARD_PROFILE"
