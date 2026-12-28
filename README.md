@@ -78,8 +78,7 @@ scripts/
   diy-part2.sh                feeds 安装后资产注入钩子（P3TERX 约定）
   wf-feeds-update.sh          diy-part1 + feeds update -a（带失败诊断）
   wf-feeds.sh                 feeds install + feed 修复与权限归一化
-  wf-clone-source.sh          standard 基线 clone
-  wf-clone-immortalwrt.sh     xxmesh 基线 clone
+  wf-clone-source.sh          两变体共用 clone（仓库 URL 由 build-variants.sh 指定）
   wf-verify-source.sh         源码树 rtw89 补丁 / WiFi 默认断言
   wf-add-xxmesh.sh            xxmesh 包注入
   wf-configure.sh             defconfig + 强制包 + 配置断言

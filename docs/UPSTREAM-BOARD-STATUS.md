@@ -50,6 +50,6 @@
 3. **个性化资产（与上游板级无关，必须保留）**：三把 apk 公钥 `scripts/apk-keys/*.pem`、两板预置 `wireless`（型号+频段 SSID / 开放网络 / ch36 HE160 + ch6 HE40）、`apply-common-system.sh`（时区/NTP/国内双镜像源/LuCI 首页）、`files-common/`（LAN/DHCP 首启、USB 自动挂载）、Config.txt 软件基线（Argon/IPTV v2/QoS v2/fullcone NAT/tailscale 等）、`config-xxmesh.txt` 与 `wf-add-xxmesh.sh`（`enabled=0`，不接管预置 Wi-Fi）。
 4. **U-Boot 本地资产**：`uboot/stocks/<board>/stock-mtd0.bin.b64`（设备专用 2 MiB 原厂备份，上游只存 `stock_sha256` 不分发二进制）与 `uboot/tools/{verify_cu_leds,verify_r10_leds}.py`（面板灯顺序静态护栏）仍必须保留。两板的 `desc-2p5g.c` / `desc-4ge.c` 在固定 SHA `ad056996` 与上游 `main` `ab92a00e` **完全一致**，两份灯表护栏对两者均通过；`boards/*.json` 中的 `stock_sha256` 与 `bl33_budget` 也未变。
 
-## 可选的 U-Boot 升级（非必需）
+## U-Boot 固定 ref 已升级到 `ab92a00e`
 
-`ad056996..ab92a00e` 共 20 个上游提交，均不改动 PT1570-H10-CU / PT1570-R10 的灯表或按键，但包含若干通用启动修复：`4a61c61b` 自动启动前复查 reset 键、`64e6a2e4` bootloader 初始化内置四口 GPHY、`af0dcfc9` FM25G02D SPI-NAND ECC 与 Quad I/O 修复、`2549e457` 移除 NAND 坏块扫描。如需跟进，只需在 `build-uboot-youhua.yml` 修改 `uboot_ref` 默认值；因为 `stock_sha256` 与灯表未变，现有 stock 资产与护栏仍可直接复用，但刷写 U-Boot 属于高风险操作，建议先 `test_only=true` 干跑。
+2026-12-28 已把 `build-uboot-youhua.yml` 的 `uboot_ref` 从 `ad056996` 升到上游 `main` HEAD `ab92a00e42b2629717320bcbdeffb79d8e96dc2d`（`ad056996..ab92a00e` 共 20 个提交，均不改动 PT1570-H10-CU / PT1570-R10 灯表或按键，含自动启动前复查 reset 键、内置四口 GPHY 初始化、FM25G02D SPI-NAND ECC 修复等）。`stock_sha256` 与灯表未变，现有 stock 资产与护栏仍可直接复用；刷写 U-Boot 属高风险操作，需实际更新 bootloader 时建议先 `test_only=true` 干跑。

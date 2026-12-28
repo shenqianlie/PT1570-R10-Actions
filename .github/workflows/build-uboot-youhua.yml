@@ -1,7 +1,7 @@
 # ============================================================================
 # 统一 Youhua U-Boot 编译 workflow（PT1570-H10-CU-2P5G / PT1570-R10-CU-4GE）
 # ============================================================================
-# 对齐上游 lyq1996/rtl9617c-uboot@ad056996（2026-11-22 命名对齐）：
+# 对齐上游 lyq1996/rtl9617c-uboot@ab92a00e（2026-12-23 main HEAD，PT1570 灯表与板级 json 未变）：
 #   * 板级源码（board/ + dts + defconfig + board json）全部来自上游，本地不再
 #     保存任何重复的板级源码；stock 摘要直接读上游 board json 的 stock_sha256。
 #   * 本地 uboot/ 只保留设备专用原厂 stock 与两份灯表静态护栏：
@@ -33,7 +33,7 @@ on:
       uboot_ref:
         description: 'lyq1996/rtl9617c-uboot ref（默认锁定命名对齐后的 HEAD）'
         required: false
-        default: 'ad056996854cfd7ea009f6a0d05a0f86f045b800'
+        default: 'ab92a00e42b2629717320bcbdeffb79d8e96dc2d'
       test_only:
         description: '只做注入与静态校验，不编译 BL33'
         required: false
@@ -102,7 +102,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          REF="${{ inputs.uboot_ref || 'ad056996854cfd7ea009f6a0d05a0f86f045b800' }}"
+          REF="${{ inputs.uboot_ref || 'ab92a00e42b2629717320bcbdeffb79d8e96dc2d' }}"
           U="$RUNNER_TEMP/uboot"
           git init -q "$U"
           git -C "$U" remote add origin https://github.com/lyq1996/rtl9617c-uboot.git

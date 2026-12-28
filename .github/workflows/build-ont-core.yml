@@ -122,7 +122,7 @@ jobs:
         working-directory: ${{ env.BUILD_ROOT }}
         run: |
           set -e
-          bash "$GITHUB_WORKSPACE/scripts/$VARIANT_CLONE_SH" "$BUILD_ROOT" "$SOURCE_REF_INPUT"
+          bash "$GITHUB_WORKSPACE/scripts/$VARIANT_CLONE_SH" "$BUILD_ROOT" "$SOURCE_REF_INPUT" "$VARIANT_CLONE_REPO"
           bash "$GITHUB_WORKSPACE/scripts/wf-verify-source.sh"
 
       - name: Compute build cache keys
@@ -168,7 +168,7 @@ jobs:
 
       - name: Load custom feeds (before update)
         working-directory: ${{ env.BUILD_ROOT }}
-        run: bash "$GITHUB_WORKSPACE/scripts/wf-feeds-update.sh"
+        run: bash "$GITHUB_WORKSPACE/scripts/wf-feeds-update.sh" "$GITHUB_WORKSPACE/$DIY_P1_SH"
 
       - name: Install feeds and apply feed fixes
         working-directory: ${{ env.BUILD_ROOT }}

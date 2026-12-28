@@ -23,7 +23,8 @@ trap '
   fi
 ' EXIT
 
+P1_SH="${1:-${DIY_P1_SH:-$WS/scripts/diy-part1.sh}}"
 echo "STEP: diy-part1.sh (feeds.conf.default before update)"
-bash "$WS/scripts/diy-part1.sh"
+bash "$P1_SH"
 echo "STEP: feeds update -a"
 ./scripts/feeds update -a

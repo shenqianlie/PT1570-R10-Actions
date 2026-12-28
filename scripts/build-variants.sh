@@ -10,7 +10,7 @@
 # 用法：source scripts/build-variants.sh && variant_load <standard|xxmesh>
 # 输出变量：
 #   VARIANT_NAME / VARIANT_DESC
-#   VARIANT_DEFAULT_REF / VARIANT_CLONE_SH
+#   VARIANT_DEFAULT_REF / VARIANT_CLONE_SH / VARIANT_CLONE_REPO
 #   VARIANT_CONFIG_EXTRA / VARIANT_CONFIG_ASSERT / VARIANT_PACKAGES_FILE
 #   VARIANT_ADD_XXMESH / VARIANT_VERIFY_IMAGE_EXTRA
 #   VARIANT_RELEASE_BASE / VARIANT_RELEASE_NOTE
@@ -21,6 +21,7 @@ variant_load() {
       VARIANT_DESC='lyq1996/rtl9617c-openwrt@refactor'
       VARIANT_DEFAULT_REF='refactor'
       VARIANT_CLONE_SH='wf-clone-source.sh'
+      VARIANT_CLONE_REPO='https://github.com/lyq1996/rtl9617c-openwrt.git'
       VARIANT_CONFIG_EXTRA=''
       VARIANT_CONFIG_ASSERT=''
       VARIANT_PACKAGES_FILE='scripts/packages-required.txt'
@@ -33,7 +34,8 @@ variant_load() {
       VARIANT_NAME='xxmesh'
       VARIANT_DESC='crysister/rtl9617c-immortalwrt@master + xxxpush/xxmesh@main'
       VARIANT_DEFAULT_REF='master'
-      VARIANT_CLONE_SH='wf-clone-immortalwrt.sh'
+      VARIANT_CLONE_SH='wf-clone-source.sh'
+      VARIANT_CLONE_REPO='https://github.com/crysister/rtl9617c-immortalwrt.git'
       VARIANT_CONFIG_EXTRA='scripts/config-xxmesh.txt'
       VARIANT_CONFIG_ASSERT='scripts/config-assert-xxmesh.txt'
       VARIANT_PACKAGES_FILE='scripts/packages-required.txt scripts/packages-xxmesh.txt'
