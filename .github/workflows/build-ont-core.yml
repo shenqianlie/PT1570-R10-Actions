@@ -47,6 +47,7 @@ on:
 
 permissions:
   contents: write
+  actions: write
 
 # 集中可调参数（参照 P3TERX/Actions-OpenWrt 的 env 约定）
 env:
@@ -129,6 +130,7 @@ jobs:
         id: cachekeys
         env:
           BOARD: ${{ env.BOARD }}
+          VARIANT_NAME: ${{ env.VARIANT_NAME }}
           SOURCE_HASH: ${{ env.SOURCE_HASH }}
           ASSET_HASH: ${{ env.ASSET_HASH }}
         run: bash "$GITHUB_WORKSPACE/scripts/wb-cache.sh" key "$BUILD_ROOT"
@@ -283,11 +285,18 @@ jobs:
           key: ${{ steps.cachekeys.outputs.CCACHE_KEY }}-${{ github.run_id }}
 
       - name: Save dl cache
-        if: ${{ !cancelled() && !inputs.test_only }}
+        if: ${{ !cancelled() && !inputs.test_only && steps.restore_dl.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@v6
         with:
           path: /mnt/build_wrt/dl
-          key: ${{ steps.cachekeys.outputs.DL_KEY }}-${{ github.run_id }}
+          key: ${{ steps.cachekeys.outputs.DL_KEY }}
+
+      - name: Prune stale caches
+        if: ${{ !cancelled() && !inputs.test_only }}
+        env:
+          BOARD: ${{ env.BOARD }}
+          GH_TOKEN: ${{ github.token }}
+        run: BOARD="$BOARD" bash "$GITHUB_WORKSPACE/scripts/wb-cache.sh" prune "$BUILD_ROOT"
 
       - name: Generate release body
         if: ${{ !inputs.test_only && inputs.create_release }}

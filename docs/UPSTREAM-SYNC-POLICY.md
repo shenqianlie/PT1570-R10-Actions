@@ -77,7 +77,7 @@ DTS/2.5G 架构防回退、包闭包、双公钥/双镜像源、时区/NTP、LuC
   `apply.sh` 同时搜索源码树与 `feeds/rtl9617c/`。
 - H10-CU 的 P6 驱动标记 `ni_te_flow.c` / `ni_p6.c` 二选一；上游再改名时只改这一处。
 - IPTV v2 中文界面使用上游 `luci-i18n-rtl9617c-iptv-v2-zh-cn`（`po/zh_Hans` 经 `po2lmo` 生成 `.lmo`）；本仓不再覆盖上游 4 JS + `menu.json`，也不添加额外翻译。
-- 缓存键含源码 SHA 前 12 位，滚动基线自动分桶；不要手工混用不同基线的 build_dir/staging_dir。
+- 缓存键按「板型 + 变体 + 工具链定义文件指纹」分桶（`scripts/wb-cache.sh key`），上游新增内核/驱动补丁不会令 toolchain / ccache 失效；GCC/binutils/musl/kernel-headers 升级才触发工具链重建。`dl` 全仓共享每周一份，`Prune stale caches` 控制总量在 10 GiB 配额内；不要手工混用不同基线的 build_dir/staging_dir。
 
 ## 禁止事项
 

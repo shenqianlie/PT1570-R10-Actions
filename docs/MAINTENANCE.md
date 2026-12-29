@@ -40,7 +40,7 @@ core 的执行阶段（对应 P3TERX 的顺序）：
 1. `select` → `scripts/ci-select-boards.sh`（板型清单来自 `scripts/board-variants.sh`）
 2. `Resolve variant and board parameters` → `scripts/ci-resolve-params.sh`
 3. `Free disk space` → `Install build dependencies` → `Clone upstream source and verify baseline`（`scripts/$VARIANT_CLONE_SH` + `scripts/wf-verify-source.sh`）
-4. 恢复缓存（toolchain / ccache / dl，键由 `scripts/wb-cache.sh` 生成）
+4. 恢复缓存（toolchain / ccache / dl，键由 `scripts/wb-cache.sh key` 按工具链定义文件指纹生成；`dl` 全仓共享，构建结束后 `scripts/wb-cache.sh prune` 清理超额旧缓存）
 5. `Load custom feeds (before update)` → `scripts/wf-feeds-update.sh`（调用 `diy-part1.sh` + `feeds update -a`，保留失败诊断 trap）
 6. `Install feeds and apply feed fixes` → `scripts/wf-feeds.sh`（`feeds install -a` + 校验与修复）
 7. `Load custom configuration (diy-part2.sh)` → `scripts/diy-part2.sh`（`apply.sh` + `apply-common-system.sh` + xxmesh 注入）
@@ -81,7 +81,7 @@ core 的执行阶段（对应 P3TERX 的顺序）：
 
 1. 在 `scripts/build-variants.sh` 增加一个 `case` 分支，设置 `VARIANT_*` 变量。
 2. 按需新增 `scripts/config-<variant>.txt`、`scripts/config-assert-<variant>.txt`、`scripts/packages-<variant>.txt`、`scripts/wf-verify-<variant>.sh`。
-3. 若需要新 clone 脚本，在 `scripts/` 增加 `wf-clone-<variant>.sh`（需输出 `SOURCE_HASH` / `SOURCE_REF` 到 `GITHUB_ENV`，供 `wb-cache.sh` 计算缓存键）。
+3. 若需要新 clone 脚本，在 `scripts/` 增加 `wf-clone-<variant>.sh`（需输出 `SOURCE_HASH` / `SOURCE_REF` 到 `GITHUB_ENV`；`SOURCE_HASH` 用于 Release 溯源，`wb-cache.sh` 仅在上游工具链定义文件缺失时以其作缓存键回退）。
 4. 新增一个薄入口 `.github/workflows/build-<variant>.yml`，`uses: ./.github/workflows/build-ont-core.yml` 并传 `variant: <variant>`。
 
 ## 六、本地验证镜像断言

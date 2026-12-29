@@ -24,17 +24,89 @@ case "$CMD" in
   key)
     BOARD="${BOARD:-board}"
     B=$(printf '%s' "$BOARD" | tr -c 'A-Za-z0-9._-' '-' | sed 's/-*$//')
-    SRC_HASH="${SOURCE_HASH:-unknown}"
-    ASSET_HASH="${ASSET_HASH:-unknown}"
-    S="${SRC_HASH:0:12}"
-    A="${ASSET_HASH:0:12}"
-    emit KEY "wb-${B}-build-${S}-${A}"
-    emit PREFIX "wb-${B}-build-${S}-"
-    emit CCACHE_KEY "wb-${B}-ccache-${S}-${A}"
-    emit CCACHE_PREFIX "wb-${B}-ccache-${S}-"
+    # 工具链指纹只取决定 toolchain / host 工具的上游文件 + 变体名。
+    # 上游新增 wifi/patch 时工具链不变，build 与 ccache 缓存可跨 HEAD 命中；
+    # 仅 GCC/binutils/musl/kernel-headers 或变体变更时才重建工具链。
+    T=$(python3 - "$ROOT" "${VARIANT_NAME:-}" <<'PY'
+import hashlib, os, sys
+root, variant = sys.argv[1], sys.argv[2]
+files = [
+    'include/gcc-version.mk',
+    'include/kernel-defaults.mk',
+    'toolchain/gcc/common.mk',
+    'toolchain/gcc/Makefile',
+    'toolchain/binutils/Makefile',
+    'toolchain/musl/Makefile',
+    'target/linux/taurus/Makefile',
+]
+h = hashlib.sha256()
+h.update(variant.encode())
+found = 0
+for rel in files:
+    p = os.path.join(root, rel)
+    if os.path.isfile(p):
+        found += 1
+        h.update(rel.encode())
+        with open(p, 'rb') as fh:
+            h.update(hashlib.sha256(fh.read()).digest())
+if not found:
+    h.update(os.environ.get('SOURCE_HASH', 'unknown').encode())
+print(h.hexdigest()[:12])
+PY
+)
+    emit KEY "wb-${B}-build-${T}"
+    emit PREFIX "wb-${B}-build-${T}-"
+    emit CCACHE_KEY "wb-${B}-ccache-${T}"
+    # ccache 自带编译器/输入哈希校验，放宽前缀以便跨上游小版本复用
+    emit CCACHE_PREFIX "wb-${B}-ccache-"
     WEEK=$(date -u +%Y%W)
-    emit DL_KEY "wb-${B}-dl-${WEEK}"
-    emit DL_PREFIX "wb-${B}-dl-"
+    # 两板 dl 内容完全一致，全仓共享一份，避免重复占用 10 GiB 缓存配额
+    emit DL_KEY "wb-dl-${WEEK}"
+    emit DL_PREFIX "wb-dl-"
+    ;;
+
+  prune)
+    # GitHub 免费仓库 Actions 缓存总额 10 GiB：每板保留最近 2 份
+    # build/ccache，全仓保留最近 1 份 dl，避免新缓存把旧 build 缓存挤出。
+    : "${GH_TOKEN:?GH_TOKEN required}"
+    : "${GITHUB_REPOSITORY:?GITHUB_REPOSITORY required}"
+    python3 - "$GITHUB_REPOSITORY" "$BOARD" <<'PY'
+import json, os, sys, urllib.request
+repo, board = sys.argv[1], sys.argv[2]
+b = ''.join(c if c.isalnum() or c in '._-' else '-' for c in board).rstrip('-')
+tok = os.environ['GH_TOKEN']
+api = 'https://api.github.com'
+keep = {f'wb-{b}-build-': 2, f'wb-{b}-ccache-': 2, 'wb-dl-': 1}
+caches = []
+page = 1
+while True:
+    req = urllib.request.Request(
+        f'{api}/repos/{repo}/actions/caches?per_page=100&page={page}',
+        headers={'Authorization': 'Bearer ' + tok,
+                 'Accept': 'application/vnd.github+json',
+                 'User-Agent': 'workbuddy-cache-prune'})
+    with urllib.request.urlopen(req, timeout=60) as r:
+        d = json.load(r)
+    batch = d.get('actions_caches', [])
+    caches.extend(batch)
+    if len(batch) < 100:
+        break
+    page += 1
+for pfx, limit in keep.items():
+    group = sorted((c for c in caches if c['key'].startswith(pfx)),
+                   key=lambda c: c['created_at'], reverse=True)
+    for c in group[limit:]:
+        req = urllib.request.Request(
+            f'{api}/repos/{repo}/actions/caches/{c["id"]}', method='DELETE',
+            headers={'Authorization': 'Bearer ' + tok,
+                     'Accept': 'application/vnd.github+json',
+                     'User-Agent': 'workbuddy-cache-prune'})
+        try:
+            with urllib.request.urlopen(req, timeout=60):
+                print(f'pruned {c["key"]} ({round(c["size_in_bytes"]/1024**3, 2)} GiB)')
+        except Exception as e:
+            print(f'::warning::failed to prune {c["key"]}: {e}')
+PY
     ;;
 
   prepare)
@@ -63,8 +135,8 @@ case "$CMD" in
     # with "stdio.h: No such file or directory". Drop toolchain stamps when
     # headers are missing so make rebuilds that component from scratch.
     HDR_OK=0
-    for d in "$ROOT"/staging_dir/toolchain-*/aarch64-openwrt-linux-musl/include \
-             "$ROOT"/staging_dir/toolchain-*/aarch64-openwrt-linux-musl/sys-include; do
+    for d in "$ROOT"/staging_dir/toolchain-*/*/include \
+             "$ROOT"/staging_dir/toolchain-*/*/sys-include; do
       [ -f "$d/stdio.h" ] && HDR_OK=1
     done
     if [ "$HDR_OK" -eq 0 ]; then
