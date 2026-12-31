@@ -19,7 +19,7 @@ CI 结构参照 [P3TERX/Actions-OpenWrt](https://github.com/P3TERX/Actions-OpenW
 | `build-ont-immortalwrt-xxmesh.yml` | 固件入口：`immortalwrt-xxmesh` | 调用 core，ImmortalWrt 基线 + xxmesh；暴露 `xxmesh_ref` |
 | `build-uboot-youhua.yml` | U-Boot 独立入口 | `board=both` 一次构建 R10 / H10-CU 两块板 |
 | `tools-regtool.yml` | 诊断工具入口 | 仅 artifact |
-| `ci-lint.yml` | 离线护栏（push / PR / 手动） | `scripts/ci-lint.sh`：语法、YAML、选择器/数据表自测；主分支顺带核对上游策略（不阻塞 PR） |
+| `ci-lint.yml` | 离线护栏（push / PR / 手动） | `scripts/ci-lint.sh`：语法、YAML、行尾 LF、选择器/数据表自测；主分支顺带核对上游策略（不阻塞 PR） |
 
 两条固件入口的 `board` 选项相同：
 
@@ -54,7 +54,7 @@ CI 结构参照 [P3TERX/Actions-OpenWrt](https://github.com/P3TERX/Actions-OpenW
 | 缓存键与编译并行度 | `scripts/wb-cache.sh` |
 | Release 正文文案 | `scripts/build-variants.sh` 中的 `VARIANT_RELEASE_*` |
 
-改完后本地先跑 `bash scripts/ci-lint.sh`（秒级离线护栏：`bash -n`、Python 语法、YAML、选择器/数据表、脚本引用完整性），再跑 `test_only=true` 验证，最后 `test_only=false` 正式编译；完整流程见 [`docs/MAINTENANCE.md`](docs/MAINTENANCE.md)。
+改完后本地先跑 `bash scripts/ci-lint.sh`（秒级离线护栏：`bash -n`、Python 语法、YAML、行尾 LF、选择器/数据表、脚本引用完整性），再跑 `test_only=true` 验证，最后 `test_only=false` 正式编译；完整流程见 [`docs/MAINTENANCE.md`](docs/MAINTENANCE.md)。
 
 ## 产物约定
 

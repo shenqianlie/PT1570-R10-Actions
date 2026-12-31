@@ -13,7 +13,8 @@ for extra in $VARIANT_CONFIG_EXTRA; do
 done
 
 apply_config_sources() {
-  cat "${CFG_SOURCES[@]}" >> .config
+  # 容忍 CRLF 数据文件：统一转 LF 再写入，避免 `=y\r` 让 kconfig/grep 失配。
+  sed 's/\r$//' "${CFG_SOURCES[@]}" >> .config
   echo "CONFIG_TARGET_taurus_generic_DEVICE_${PROFILE}=y" >> .config
 }
 
@@ -31,6 +32,7 @@ echo "STEP: re-assert required packages"
 PKGS=()
 for pf in $VARIANT_PACKAGES_FILE; do
   while IFS= read -r sym; do
+    sym="${sym%$'\r'}"
     sym="${sym%%#*}"
     [ -n "$sym" ] && PKGS+=("$sym")
   done < "$WS/$pf"
@@ -88,6 +90,7 @@ grep -q '^CONFIG_UIMAGE_FIT_BLK=y$' target/linux/taurus/config-6.18 \
 
 for af in $VARIANT_CONFIG_ASSERT; do
   while IFS= read -r line; do
+    line="${line%$'\r'}"
     case "$line" in ''|'#'*) continue ;; esac
     grep -q "^$line$" .config \
       || { echo "ERROR: .config missing $line" >&2; exit 1; }

@@ -73,12 +73,11 @@ core 的执行阶段（对应 P3TERX 的顺序）：
 ## 四、日常修改流程
 
 1. **按修改速查表改文件**（见根目录 README），不要往 workflow 里加内联脚本。
-2. **本地语法自检**（仓库根目录）：
+2. **本地离线护栏**（仓库根目录，秒级）：
    ```bash
-   for f in scripts/*.sh; do bash -n "$f"; done
-   python3 -m py_compile scripts/*.py
-   python3 -c "import yaml,glob; [yaml.safe_load(open(f,encoding='utf-8')) for f in glob.glob('.github/workflows/*.yml')]"
+   bash scripts/ci-lint.sh
    ```
+   覆盖：全部 `.sh` 的 `bash -n`、全部 `.py` 的 `ast.parse`、全部文本文件的行尾 LF 检查（禁止 CRLF —— CRLF 的 `packages-required.txt` / `config-xxmesh.txt` 曾让 `=y\r` 与 kconfig/grep 失配，导致全部包被误判为 dropped）、全部 workflow `.yml`（含 `dependabot.yml`）的 YAML 解析与顶层 `permissions` 检查、workflow/脚本内 `scripts/*.sh|py` 引用存在性、`ci-select-boards.sh` / `uboot-select-boards.sh` / `uboot-pin.sh` / 板型与变体数据表自测。CI 中由 `ci-lint.yml` 对 push / PR 自动执行。`wf-configure.sh` 读取配置/包清单时也会归一化 `\r`，并在断言失败时打印 `.config` 现状与 Kconfig `depends` 块便于定位。
 3. **CI 护栏验证**：运行对应固件入口，`test_only=true`、`board=all`。确认两板 job 成功且日志出现 `ALL ASSERTIONS PASSED`，检查下载的 `Config-final.txt`。
 4. **正式编译**：`test_only=false`（按需 `create_release=true`）。
 5. **实机回归**：刷机前备份 `factory`，观察温度与 `dmesg | grep -i rtw89`，按 `docs/UPSTREAM-SYNC-POLICY.md` 的清单逐项核对。

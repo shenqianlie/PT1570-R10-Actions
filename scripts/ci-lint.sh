@@ -28,6 +28,32 @@ while IFS= read -r -d '' f; do
 done < <(find scripts tools uboot -type f -name '*.py' -print0 2>/dev/null)
 ok "python parse $n files"
 
+echo "STEP: line endings (LF only for text files)"
+if ! python3 - <<'PY'
+import os, sys
+
+bad = []
+for root, dirs, files in os.walk('.'):
+    dirs[:] = [d for d in dirs if d not in ('.git', '__pycache__', 'output-youhua-uboot')]
+    for fn in files:
+        p = os.path.join(root, fn).replace('\\', '/')
+        if p.lower().endswith(('.bin', '.png', '.jpg', '.jpeg', '.gz', '.zip', '.pyc')):
+            continue
+        d = open(p, 'rb').read()
+        if b'\x00' in d:
+            continue
+        if b'\r\n' in d:
+            bad.append(p)
+for p in bad:
+    print('::error::CRLF line endings not allowed (convert to LF): ' + p)
+if not bad:
+    print('  OK   all text files are LF')
+sys.exit(1 if bad else 0)
+PY
+then
+  fail=1
+fi
+
 echo "STEP: YAML syntax + workflow policy"
 if ! python3 - <<'PY'
 import glob, os, re, sys
