@@ -129,12 +129,14 @@ jobs:
       - name: Compute build cache keys
         id: cachekeys
         env:
-          BOARD: ${{ env.BOARD }}
           VARIANT_NAME: ${{ env.VARIANT_NAME }}
           SOURCE_HASH: ${{ env.SOURCE_HASH }}
           ASSET_HASH: ${{ env.ASSET_HASH }}
         run: bash "$GITHUB_WORKSPACE/scripts/wb-cache.sh" key "$BUILD_ROOT"
 
+      # 缓存按变体共享（两板同一工具链/ccache），build 键确定性不带 run_id：
+      # 只有工具链定义变化才产生新键，命中后不再重复上传。
+      # 注意路径必须用 staging_dir/toolchain-* 通配（实际目录带 gcc/musl 后缀）。
       - name: Restore toolchain / build cache
         id: restore_build_cache
         uses: actions/cache/restore@v6
@@ -145,8 +147,8 @@ jobs:
             /mnt/build_wrt/build_dir/stamp
             /mnt/build_wrt/staging_dir/host
             /mnt/build_wrt/staging_dir/hostpkg
-            /mnt/build_wrt/staging_dir/toolchain
-          key: ${{ steps.cachekeys.outputs.KEY }}-${{ github.run_id }}
+            /mnt/build_wrt/staging_dir/toolchain-*
+          key: ${{ steps.cachekeys.outputs.KEY }}
           restore-keys: |
             ${{ steps.cachekeys.outputs.PREFIX }}
 
@@ -214,6 +216,7 @@ jobs:
           retention-days: 30
 
       - name: Build toolchain (cacheable)
+        id: toolchain
         if: ${{ !inputs.test_only }}
         working-directory: ${{ env.BUILD_ROOT }}
         run: |
@@ -238,8 +241,10 @@ jobs:
             echo "TOOLCHAIN_SERIAL_OK=True"
           fi
 
+      # 只有未命中确定性键（工具链确实重建）且工具链步骤成功才保存，
+      # 失败 run 不再写入半成品缓存。
       - name: Save toolchain / build cache
-        if: ${{ !cancelled() && !inputs.test_only }}
+        if: ${{ !cancelled() && !inputs.test_only && steps.restore_build_cache.outputs.cache-hit != 'true' && steps.toolchain.outcome == 'success' }}
         uses: actions/cache/save@v6
         with:
           path: |
@@ -248,10 +253,11 @@ jobs:
             /mnt/build_wrt/build_dir/stamp
             /mnt/build_wrt/staging_dir/host
             /mnt/build_wrt/staging_dir/hostpkg
-            /mnt/build_wrt/staging_dir/toolchain
-          key: ${{ steps.cachekeys.outputs.KEY }}-${{ github.run_id }}
+            /mnt/build_wrt/staging_dir/toolchain-*
+          key: ${{ steps.cachekeys.outputs.KEY }}
 
       - name: Build firmware and verify image
+        id: build_fw
         if: ${{ !inputs.test_only }}
         run: bash "$GITHUB_WORKSPACE/scripts/wf-build-firmware.sh" "$BUILD_ROOT"
 
@@ -275,10 +281,10 @@ jobs:
 
       - name: Cache statistics
         if: ${{ !inputs.test_only }}
-        run: BOARD="$BOARD" bash "$GITHUB_WORKSPACE/scripts/wb-cache.sh" stats "$BUILD_ROOT"
+        run: bash "$GITHUB_WORKSPACE/scripts/wb-cache.sh" stats "$BUILD_ROOT"
 
       - name: Save ccache
-        if: ${{ !cancelled() && !inputs.test_only }}
+        if: ${{ !cancelled() && !inputs.test_only && steps.build_fw.outcome == 'success' }}
         uses: actions/cache/save@v6
         with:
           path: /mnt/build_wrt/.ccache
@@ -294,9 +300,9 @@ jobs:
       - name: Prune stale caches
         if: ${{ !cancelled() && !inputs.test_only }}
         env:
-          BOARD: ${{ env.BOARD }}
+          VARIANT_NAME: ${{ env.VARIANT_NAME }}
           GH_TOKEN: ${{ github.token }}
-        run: BOARD="$BOARD" bash "$GITHUB_WORKSPACE/scripts/wb-cache.sh" prune "$BUILD_ROOT"
+        run: bash "$GITHUB_WORKSPACE/scripts/wb-cache.sh" prune "$BUILD_ROOT"
 
       - name: Generate release body
         if: ${{ !inputs.test_only && inputs.create_release }}

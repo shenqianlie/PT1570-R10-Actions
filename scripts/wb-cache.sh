@@ -1,13 +1,14 @@
 #!/bin/bash
-# PT1570 两机型共用 CI helper：缓存键/恢复准备/编译并行度/错误诊断/包闭包检查。
-# 合并原 wb-build-common.sh 的 check-packages，消除两份重复的 emit/jobs/diagnose。
+# PT1570 CI 公共 helper：缓存键 / 恢复准备 / 编译并行度 / 包闭包检查 / 缓存统计。
+# 缓存按「变体」而非「板型」共享：两板同为 aarch64_cortex-a53 + 同一上游基线，
+# 工具链、host 工具与 ccache 内容完全一致。
 # Usage:
-#   BOARD=pt1570-r10 bash scripts/wb-cache.sh key ROOT
-#   BOARD=pt1570-r10 bash scripts/wb-cache.sh prepare ROOT
-#   BOARD=pt1570-r10 bash scripts/wb-cache.sh jobs ROOT
-#   BOARD=pt1570-r10 bash scripts/wb-cache.sh check-packages ROOT PROFILE
-#   BOARD=pt1570-r10 bash scripts/wb-cache.sh diagnose LOG
-#   BOARD=pt1570-r10 bash scripts/wb-cache.sh stats ROOT
+#   VARIANT_NAME=openwrt-xxmesh bash scripts/wb-cache.sh key ROOT
+#   bash scripts/wb-cache.sh prepare ROOT
+#   bash scripts/wb-cache.sh jobs ROOT
+#   bash scripts/wb-cache.sh check-packages ROOT PROFILE
+#   bash scripts/wb-cache.sh stats ROOT
+#   VARIANT_NAME=... GH_TOKEN=... GITHUB_REPOSITORY=... bash scripts/wb-cache.sh prune
 set -e
 
 CMD="${1:-}"; shift || true
@@ -20,14 +21,18 @@ emit() {
   fi
 }
 
+slug() {
+  printf '%s' "$1" | tr -c 'A-Za-z0-9._-' '-' | sed 's/-*$//'
+}
+
 case "$CMD" in
   key)
-    BOARD="${BOARD:-board}"
-    B=$(printf '%s' "$BOARD" | tr -c 'A-Za-z0-9._-' '-' | sed 's/-*$//')
+    : "${VARIANT_NAME:?VARIANT_NAME required}"
+    V=$(slug "$VARIANT_NAME")
     # 工具链指纹只取决定 toolchain / host 工具的上游文件 + 变体名。
     # 上游新增 wifi/patch 时工具链不变，build 与 ccache 缓存可跨 HEAD 命中；
     # 仅 GCC/binutils/musl/kernel-headers 或变体变更时才重建工具链。
-    T=$(python3 - "$ROOT" "${VARIANT_NAME:-}" <<'PY'
+    T=$(python3 - "$ROOT" "$VARIANT_NAME" <<'PY'
 import hashlib, os, sys
 root, variant = sys.argv[1], sys.argv[2]
 files = [
@@ -54,29 +59,34 @@ if not found:
 print(h.hexdigest()[:12])
 PY
 )
-    emit KEY "wb-${B}-build-${T}"
-    emit PREFIX "wb-${B}-build-${T}-"
-    emit CCACHE_KEY "wb-${B}-ccache-${T}"
-    # ccache 自带编译器/输入哈希校验，放宽前缀以便跨上游小版本复用
-    emit CCACHE_PREFIX "wb-${B}-ccache-"
+    # build 缓存键确定性（不带 run_id）：同指纹只存一份，命中即不再重复上传。
+    emit KEY "wb-${V}-build-${T}"
+    emit PREFIX "wb-${V}-build-"
+    # ccache 每轮增长，保存键带 run_id，靠 prune 每变体只留最新一份。
+    emit CCACHE_KEY "wb-${V}-ccache-${T}"
+    emit CCACHE_PREFIX "wb-${V}-ccache-"
     WEEK=$(date -u +%Y%W)
-    # 两板 dl 内容完全一致，全仓共享一份，避免重复占用 10 GiB 缓存配额
+    # 两线两板 dl 内容完全一致，全仓共享一份，避免重复占用 10 GiB 缓存配额
     emit DL_KEY "wb-dl-${WEEK}"
     emit DL_PREFIX "wb-dl-"
     ;;
 
   prune)
-    # GitHub 免费仓库 Actions 缓存总额 10 GiB：每板保留最近 2 份
-    # build/ccache，全仓保留最近 1 份 dl，避免新缓存把旧 build 缓存挤出。
+    # GitHub 免费仓库 Actions 缓存总额 10 GiB：每变体保留最近 1 份 build
+    # 与 ccache，全仓保留最近 1 份 dl（总计约 5 GiB，留足余量）。
     : "${GH_TOKEN:?GH_TOKEN required}"
     : "${GITHUB_REPOSITORY:?GITHUB_REPOSITORY required}"
-    python3 - "$GITHUB_REPOSITORY" "$BOARD" <<'PY'
+    : "${VARIANT_NAME:?VARIANT_NAME required}"
+    python3 - "$GITHUB_REPOSITORY" "$(slug "$VARIANT_NAME")" <<'PY'
 import json, os, sys, urllib.request
-repo, board = sys.argv[1], sys.argv[2]
-b = ''.join(c if c.isalnum() or c in '._-' else '-' for c in board).rstrip('-')
+repo, variant = sys.argv[1], sys.argv[2]
 tok = os.environ['GH_TOKEN']
 api = 'https://api.github.com'
-keep = {f'wb-{b}-build-': 2, f'wb-{b}-ccache-': 2, 'wb-dl-': 1}
+keep = {
+    f'wb-{variant}-build-': 1,
+    f'wb-{variant}-ccache-': 1,
+    'wb-dl-': 1,
+}
 caches = []
 page = 1
 while True:
@@ -124,23 +134,25 @@ PY
          -path "$ROOT/tmp" -prune -o \
          -type f -exec touch -d "$OLD" {} + 2>/dev/null || true
 
-    find "$ROOT/build_dir" "$ROOT/staging_dir" \
-         -type f \( -name '.*' -o -name '*stamp*' -o -name '.built' \
-                    -o -name '.prepared' -o -name '.configured' \
-                    -o -name '.compiled' -o -name '.installed' \) \
-         -exec touch {} + 2>/dev/null || true
-
     # FIX 2026-12-03 run#64: a cache saved by a failed run can carry toolchain
     # stamps but no musl headers, so make skips header install and libgcc dies
-    # with "stdio.h: No such file or directory". Drop toolchain stamps when
-    # headers are missing so make rebuilds that component from scratch.
-    HDR_OK=0
-    for d in "$ROOT"/staging_dir/toolchain-*/*/include \
-             "$ROOT"/staging_dir/toolchain-*/*/sys-include; do
-      [ -f "$d/stdio.h" ] && HDR_OK=1
+    # with "stdio.h: No such file or directory". Drop toolchain cache when
+    # headers or the cross gcc binary are missing so make rebuilds from dl/.
+    TC_OK=0
+    for d in "$ROOT"/staging_dir/toolchain-*; do
+      [ -d "$d" ] || continue
+      hdr=0 binok=0
+      for sub in "$d"/*/include "$d"/*/sys-include; do
+        [ -f "$sub/stdio.h" ] && hdr=1
+      done
+      ls "$d"/bin/*-gcc >/dev/null 2>&1 && binok=1
+      [ "$hdr" -eq 1 ] && [ "$binok" -eq 1 ] && TC_OK=1
     done
-    if [ "$HDR_OK" -eq 0 ]; then
-      echo "  WARNING: cached toolchain has no musl headers; rebuilding toolchain"
+    if [ "$TC_OK" -eq 0 ]; then
+      if compgen -G "$ROOT/build_dir/toolchain-*" >/dev/null \
+         || compgen -G "$ROOT/staging_dir/toolchain-*" >/dev/null; then
+        echo "  WARNING: cached toolchain incomplete (no musl headers / gcc); rebuilding toolchain"
+      fi
       # Removing only stamps is not enough: the cached gcc source tree is
       # already patched, so re-running patch would fail. Drop the whole
       # toolchain build/staging dirs and let make rebuild from pristine dl/.
@@ -155,6 +167,7 @@ PY
     # libgcc1-unknown-r5.apk and apk mkpkg rejects the invalid version:
     #   ERROR: info field 'version' has invalid value: package version is invalid
     # Re-materialize the real version from .config on every build (idempotent).
+    # Runs BEFORE the stamp refresh so info.mk never ends up newer than stamps.
     GCCV=""
     if [ -f "$ROOT/.config" ]; then
       GCCV=$(sed -n 's/^CONFIG_GCC_VERSION="\([^"]*\)".*/\1/p' "$ROOT/.config" | head -n1)
@@ -169,9 +182,17 @@ PY
       echo "  WARNING: CONFIG_GCC_VERSION not found in .config; info.mk left as-is"
     fi
 
+    # Refresh cached stamps LAST so every cached stamp is newer than any
+    # source/info.mk written above.
+    find "$ROOT/build_dir" "$ROOT/staging_dir" \
+         -type f \( -name '.*' -o -name '*stamp*' -o -name '.built' \
+                    -o -name '.prepared' -o -name '.configured' \
+                    -o -name '.compiled' -o -name '.installed' \) \
+         -exec touch {} + 2>/dev/null || true
+
     mkdir -p "$ROOT/tmp" "$ROOT/.ccache"
     echo 1 > "$ROOT/tmp/.build"
-    echo "cache prepared: source mtimes aged, cached stamps refreshed, toolchain info.mk synced"
+    echo "cache prepared: source mtimes aged, toolchain info.mk synced, cached stamps refreshed"
     ;;
 
   jobs)
@@ -179,26 +200,9 @@ PY
       END{n=(m<p?m:p); if(n<1)n=1; print n}' /proc/meminfo
     ;;
 
-  diagnose)
-    LOG="${1:-}"
-    if [ ! -f "$LOG" ]; then
-      echo "::warning::build log $LOG missing"
-      exit 0
-    fi
-    FAILED_SUB=$(grep -oE 'ERROR: [^ ]+ failed to build' "$LOG" \
-      | tail -1 | sed 's/^ERROR: //; s/ failed to build$//' || true)
-    if [ -n "$FAILED_SUB" ]; then
-      emit FAILED_SUB "$FAILED_SUB"
-      echo "::error::build failed in $FAILED_SUB (rerunning that target with V=s)"
-    fi
-    echo "::group::candidate error lines"
-    grep -nE '(^|[[:space:]])(ERROR:|error:|\*\*\* .*Error [0-9]+|make(\[[0-9]+\])?: \*\*\*)|unable to select packages|no such package|Image too big|not found' \
-      "$LOG" | tail -40 || echo '(no ERROR/Error line matched)'
-    echo "::endgroup::"
-    ;;
-
   check-packages)
-    PROFILE="${1:-youhua_pt1570_h10_cu_2p5g}"
+    PROFILE="${1:-}"
+    [ -n "$PROFILE" ] || { echo "::error::check-packages requires PROFILE (board-variants.sh BOARD_PROFILE)" >&2; exit 2; }
     TI="$ROOT/tmp/.targetinfo"
     if [ ! -f "$TI" ]; then
       echo "::error::missing $TI -- defconfig did not run successfully"
