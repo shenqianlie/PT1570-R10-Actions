@@ -126,10 +126,27 @@ for xtal_patch, gate in [
     check(gate in xp and "of_property_read_bool" in xp,
           "upstream %s carries DTB XTAL gate '%s'" % (xtal_patch, gate))
 
-# 4) WFO / PE：ATU 窗口隔离 + NI 缓冲池布局 DT gate。
-check("pe-atu-shadow@fc00000" in hw and "0x0fc00000" in hw
-      and "0x1fc00000" in hw and "no-map;" in hw,
-      "官方 DTS reserved-memory 有 pe-atu-shadow no-map")
+# WFO / PE：ATU 窗口隔离 + NI 缓冲池布局 DT gate。
+# 旧上游：单个 pe-atu-shadow@fc00000 带 6 组 reg；
+# 新上游（Linux 6.13+/7.x reserved_mem 只认首个 reg）：6 个单 reg pe-atu-* 子节点。
+PE_ATU_NODES = (
+    ("pe-atu-imem@fc00000", "0x0fc00000"),
+    ("pe-atu-ni@10000000", "0x10000000"),
+    ("pe-atu-radio0@11000000", "0x11000000"),
+    ("pe-atu-radio1@12000000", "0x12000000"),
+    ("pe-atu-dmalso@13000000", "0x13000000"),
+    ("pe-atu-boot@1fc00000", "0x1fc00000"),
+)
+if "pe-atu-shadow@fc00000" in hw:
+    check("0x0fc00000" in hw and "0x1fc00000" in hw and "no-map;" in hw,
+          "官方 DTS reserved-memory 有 pe-atu-shadow no-map")
+else:
+    for node, addr in PE_ATU_NODES:
+        pos = hw.find(node)
+        end = hw.find("};", pos) if pos >= 0 else -1
+        seg = hw[pos:end] if (pos >= 0 and end > pos) else ""
+        check(addr in seg and "no-map;" in seg,
+              "官方 DTS reserved-memory 有 %s no-map" % node)
 check("realtek,wifi-wfo-radios" in ni_qm,
       "上游 ni_qm.c 用 DT realtek,wifi-wfo-radios 决定 WFO 池布局")
 check("realtek,wifi-wfo-radios = <2>;" in hw,
