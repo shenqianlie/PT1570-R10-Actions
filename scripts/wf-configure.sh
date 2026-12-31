@@ -48,8 +48,24 @@ echo "STEP: assert profile + required packages"
 grep -q "^CONFIG_TARGET_taurus_generic_DEVICE_${PROFILE}=y$" .config \
   || { echo "ERROR: profile $PROFILE not enabled" >&2; exit 1; }
 for sym in "${PKGS[@]}"; do
-  grep -q "^CONFIG_PACKAGE_${sym}=y$" .config \
-    || { echo "ERROR: $sym dropped after defconfig" >&2; exit 1; }
+  if ! grep -q "^CONFIG_PACKAGE_${sym}=y$" .config; then
+    echo "ERROR: $sym dropped after defconfig" >&2
+    # 诊断：符号在 .config 的现状、Kconfig 里的 depends 块、以及冲突的
+    # hostapd/wpad/supplicant provider，避免下次还要靠猜。
+    echo "--- .config lines mentioning ${sym} ---" >&2
+    grep -n "${sym}" .config | head -n 10 >&2 || true
+    echo "--- tmp/.config-package.in: config PACKAGE_${sym} ---" >&2
+    awk -v s="config PACKAGE_${sym}" '
+      $0 == s { p = 1; print; next }
+      p && /^$/ { exit }
+      p { print }
+    ' tmp/.config-package.in >&2 || true
+    echo "--- selected hostapd/wpad/supplicant packages in .config ---" >&2
+    grep -nE '^CONFIG_PACKAGE_(hostapd|wpad|supplicant)' .config >&2 || true
+    echo "--- tail of .config ---" >&2
+    tail -n 15 .config >&2 || true
+    exit 1
+  fi
   echo "  OK   $sym"
 done
 
