@@ -96,10 +96,32 @@ for pair in \
   grep -q "$prop" "$RTL_PATCHES/$pf" \
     || { echo "ERROR: 上游 $pf 丢了 DTB XTAL gate '$prop'" >&2; exit 1; }
 done
-# 2d) WFO：pe-atu-shadow 隔离 PE ATU 窗口；NI 缓冲池布局走 DT 属性 gate。
-grep -q 'pe-atu-shadow@fc00000' "$DT_ALL" && grep -q '0x1fc00000' "$DT_ALL" \
-  && awk '/pe-atu-shadow@fc00000/{f=1} f && /no-map;/{ok=1; exit} f && /^\};/{exit} END{exit ok?0:1}' "$DT_ALL" \
-  || { echo "ERROR: 官方 DTS 缺 pe-atu-shadow no-map（WFO ATU 窗口会踩 Linux 内存）" >&2; exit 1; }
+# 2d) WFO：PE ATU 窗口必须从 Linux 内存隔离；NI 缓冲池布局走 DT 属性 gate。
+#     旧上游：单个 pe-atu-shadow@fc00000 节点带 6 组 reg；
+#     新上游（Linux 6.13+/7.x reserved_mem 只认首个 reg）：拆成 6 个单 reg 的
+#     pe-atu-* no-map 子节点。两种形态都要完整覆盖 6 个 ATU 窗口。
+if grep -q 'pe-atu-shadow@fc00000' "$DT_ALL"; then
+  grep -q '0x1fc00000' "$DT_ALL" && grep -q 'no-map;' "$DT_ALL" \
+    || { echo "ERROR: 官方 DTS 缺 pe-atu-shadow no-map（WFO ATU 窗口会踩 Linux 内存）" >&2; exit 1; }
+else
+  for pair in \
+    'pe-atu-imem@fc00000:0x0fc00000' \
+    'pe-atu-ni@10000000:0x10000000' \
+    'pe-atu-radio0@11000000:0x11000000' \
+    'pe-atu-radio1@12000000:0x12000000' \
+    'pe-atu-dmalso@13000000:0x13000000' \
+    'pe-atu-boot@1fc00000:0x1fc00000'; do
+    node=${pair%%:*}; addr=${pair##*:}
+    awk -v n="$node" -v a="$addr" '
+      index($0, n) {in_node=1}
+      in_node && index($0, a) {has_addr=1}
+      in_node && /no-map;/ {has_nomap=1}
+      in_node && /^[[:space:]]*};/ {if (!has_addr || !has_nomap) exit 1; in_node=0; has_addr=0; has_nomap=0; seen=1}
+      END {exit seen ? 0 : 1}
+    ' "$DT_ALL" \
+      || { echo "ERROR: 官方 DTS 缺 $node no-map（WFO ATU 窗口会踩 Linux 内存）" >&2; exit 1; }
+  done
+fi
 grep -q 'realtek,wifi-wfo-radios = <2>;' "$DT_ALL" \
   || { echo "ERROR: 官方 DTS &ni 缺 realtek,wifi-wfo-radios = <2>（NI/WFO 布局不一致 → 有线负载死机）" >&2; exit 1; }
 NI_QM="$SRC/target/linux/taurus/files-6.18/drivers/net/ethernet/realtek/rtl9617c/ni/ni_qm.c"
