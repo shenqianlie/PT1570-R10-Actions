@@ -1,14 +1,16 @@
 #!/bin/bash
-# 发布后自动清理：按「同 variant + 同板型 profile」的 tag 家族只保留当前 Release，
-# 删除被替代的旧 Release 与孤儿 tag（不触碰另一条基线或另一块板）。
-# 家族判定：当前 FW_STEM 形如 <base>-squashfs-sysupgrade-<YYYYMMDD-HHMM>，
-# 同家族 = 同 <base> + 任意时间后缀。
-# 环境变量：GH_TOKEN、GITHUB_REPOSITORY、FW_STEM
+# 发布后自动清理：按「同 tag 家族」只保留当前 Release，删除被替代的旧 Release
+# 与孤儿 tag（不触碰另一条基线或另一块板）。
+# 家族判定：tag 形如 <base>-<YYYYMMDD-HHMM>，同家族 = 同 <base> + 任意时间后缀。
+#   固件：<variant>-…-squashfs-sysupgrade-20261231-0904
+#   U-Boot：PT1570-R10-4GE-CU-uboot-20261231-0904
+# 环境变量：GH_TOKEN、GITHUB_REPOSITORY、RELEASE_TAG（或 FW_STEM）
 set -e
 : "${GH_TOKEN:?GH_TOKEN required}"
 : "${GITHUB_REPOSITORY:?GITHUB_REPOSITORY required}"
-: "${FW_STEM:?FW_STEM required}"
-python3 - "$GITHUB_REPOSITORY" "$FW_STEM" <<'PY'
+CUR="${RELEASE_TAG:-${FW_STEM:-}}"
+: "${CUR:?RELEASE_TAG or FW_STEM required}"
+python3 - "$GITHUB_REPOSITORY" "$CUR" <<'PY'
 import json, os, re, sys, time, urllib.error, urllib.request
 
 repo, cur = sys.argv[1], sys.argv[2]
@@ -51,9 +53,9 @@ def paged(path):
         page += 1
 
 
-m = re.match(r'^(.*-squashfs-sysupgrade)-\d{8}-\d{4}$', cur)
+m = re.match(r'^(.*)-\d{8}-\d{4}$', cur)
 if not m:
-    sys.exit('::error:: unexpected FW_STEM format: ' + cur)
+    sys.exit('::error:: unexpected release tag format (need <base>-YYYYMMDD-HHMM): ' + cur)
 family = re.compile(re.escape(m.group(1)) + r'-\d{8}-\d{4}$')
 
 deleted_rels, kept_rels = [], []

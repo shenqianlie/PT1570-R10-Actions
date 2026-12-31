@@ -1,0 +1,20 @@
+version: 2
+updates:
+  # 保持 actions/checkout、actions/cache、actions/upload-artifact 等
+  # 与仓库统一的大版本（checkout@v5 / cache@v6 / upload-artifact@v6）同步。
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "02:00"
+      timezone: Asia/Shanghai
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: ci
+    labels:
+      - dependencies
+    groups:
+      github-actions:
+        patterns:
+          - "*"

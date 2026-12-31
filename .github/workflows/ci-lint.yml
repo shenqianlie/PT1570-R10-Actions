@@ -1,0 +1,48 @@
+#
+# https://github.com/xcc360/PT1570-R10-Actions
+#
+# File: .github/workflows/ci-lint.yml
+# Description: Offline guardrail - script/YAML syntax, selector self-tests, upstream policy
+#
+# 轻量护栏（几分钟内完成、不编译）：
+#   * bash -n 全部 .sh / ast.parse 全部 .py / YAML 解析全部 workflow
+#   * 每个 workflow 必须声明顶层 permissions（最小权限）
+#   * workflow 与脚本内引用的 scripts/*.sh|py 必须真实存在
+#   * 板级/变体选择器与数据表自测（ci-select-boards / uboot-select-boards / uboot-pin）
+#   * 主分支与手动触发时顺带核对上游滚动/固定策略（advisory，不阻塞 PR）
+#
+name: CI-Lint
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    name: Lint scripts, workflows and selectors
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 1
+
+      - name: Run offline lint guard
+        shell: bash
+        run: bash scripts/ci-lint.sh
+
+      # 公开 API 限额有限，未认证 60 次/小时；这里带上 github.token 提高限额。
+      # 网络/限额异常（返回 2）只告警，不阻塞主分支构建。
+      - name: Upstream policy check (advisory)
+        if: ${{ github.event_name != 'pull_request' }}
+        continue-on-error: true
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 scripts/check-upstream.py

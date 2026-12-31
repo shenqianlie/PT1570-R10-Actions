@@ -1,0 +1,155 @@
+#!/bin/bash
+# 离线 CI 护栏：脚本/工作流语法、数据表与选择器自测、脚本引用完整性。
+# 不联网、不编译，几秒内跑完；本地与 CI 通用：
+#   bash scripts/ci-lint.sh
+set -euo pipefail
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$ROOT"
+
+fail=0
+ok()  { echo "  OK   $*"; }
+err() { echo "::error::$*"; fail=1; }
+
+echo "STEP: bash -n (all scripts)"
+n=0
+while IFS= read -r -d '' f; do
+  if bash -n "$f"; then n=$((n + 1)); else err "bash -n failed: $f"; fi
+done < <(find scripts tools uboot -type f -name '*.sh' -print0 2>/dev/null)
+ok "bash -n $n files"
+
+echo "STEP: python syntax (ast.parse, no bytecode)"
+n=0
+while IFS= read -r -d '' f; do
+  if python3 -c 'import ast,sys; ast.parse(open(sys.argv[1],encoding="utf-8").read(), filename=sys.argv[1])' "$f"; then
+    n=$((n + 1))
+  else
+    err "python parse failed: $f"
+  fi
+done < <(find scripts tools uboot -type f -name '*.py' -print0 2>/dev/null)
+ok "python parse $n files"
+
+echo "STEP: YAML syntax + workflow policy"
+if ! python3 - <<'PY'
+import glob, os, re, sys
+
+try:
+    import yaml
+except ImportError:
+    print('  WARN PyYAML not installed; skip YAML check')
+    sys.exit(0)
+
+bad = 0
+
+
+def fail(msg):
+    global bad
+    print('::error::' + msg)
+    bad += 1
+
+
+wf_files = sorted(glob.glob('.github/workflows/*.yml'))
+for f in wf_files + sorted(glob.glob('.github/dependabot.yml')):
+    try:
+        d = yaml.safe_load(open(f, encoding='utf-8'))
+        if not isinstance(d, dict):
+            raise AssertionError('top level is not a mapping')
+    except Exception as e:  # noqa: BLE001
+        fail(f'YAML invalid: {f}: {e}')
+    else:
+        print(f'  OK   {f}')
+
+for f in wf_files:
+    txt = open(f, encoding='utf-8').read()
+    d = yaml.safe_load(txt) or {}
+    if 'permissions' not in d:
+        fail(f'{f} missing top-level permissions (least privilege)')
+    # 仓库内脚本引用必须真实存在（防止目录搬迁后残留死引用）
+    for s in sorted(set(re.findall(r'scripts/[A-Za-z0-9_.-]+\.(?:sh|py)', txt))):
+        if not os.path.exists(s):
+            fail(f'{f} references missing script: {s}')
+
+for f in sorted(glob.glob('scripts/*.sh')):
+    txt = open(f, encoding='utf-8').read()
+    for s in sorted(set(re.findall(r'scripts/[A-Za-z0-9_.-]+\.(?:sh|py)', txt))):
+        if not os.path.exists(s):
+            fail(f'{f} references missing script: {s}')
+
+sys.exit(1 if bad else 0)
+PY
+then
+  fail=1
+fi
+
+echo "STEP: selector + data-table self-test"
+out=$(SELECTION='all' bash scripts/ci-select-boards.sh) || err "ci-select-boards all failed"
+case "$out" in
+  *'"pt1570-r10"'*'"pt1570-h10-cu"'*) ok "ci-select-boards all -> two boards" ;;
+  *) err "ci-select-boards all unexpected output: $out" ;;
+esac
+if SELECTION='bogus-board' bash scripts/ci-select-boards.sh >/dev/null 2>&1; then
+  err "ci-select-boards accepted unknown board"
+else
+  ok "ci-select-boards rejects unknown board"
+fi
+
+out=$(BOARD='both' bash scripts/uboot-select-boards.sh) || err "uboot-select-boards both failed"
+case "$out" in
+  *'"youhua-pt1570-h10-cu-2p5g"'*'"youhua-pt1570-r10-cu-4ge"'*) ok "uboot-select-boards both -> two boards" ;;
+  *) err "uboot-select-boards both unexpected output: $out" ;;
+esac
+out=$(BOARD='youhua-pt1570-r10' bash scripts/uboot-select-boards.sh) || err "uboot-select-boards alias failed"
+case "$out" in
+  *'"youhua-pt1570-r10-cu-4ge"'*) ok "uboot-select-boards alias youhua-pt1570-r10 -> r10-cu-4ge" ;;
+  *) err "uboot-select-boards alias unexpected output: $out" ;;
+esac
+if BOARD='bogus-board' bash scripts/uboot-select-boards.sh >/dev/null 2>&1; then
+  err "uboot-select-boards accepted unknown board"
+else
+  ok "uboot-select-boards rejects unknown board"
+fi
+
+if bash -c 'source scripts/uboot-pin.sh; [[ "$UBOOT_REF_DEFAULT" =~ ^[0-9a-f]{40}$ ]] && [ -n "$UBOOT_REPO_SLUG" ] && [ -n "$UBOOT_BRANCH" ]'; then
+  ok "uboot-pin.sh: UBOOT_REF_DEFAULT is a 40-hex SHA"
+else
+  err "uboot-pin.sh: invalid UBOOT_REF_DEFAULT / UBOOT_REPO_SLUG / UBOOT_BRANCH"
+fi
+
+if bash -c 'source scripts/board-variants.sh; [ -n "$BOARD_ALL" ] || exit 1
+  for b in $BOARD_ALL; do
+    board_load "$b" || exit 1
+    [ -n "$BOARD_PROFILE" ] && [ -n "$BOARD_DTS" ] && [ -n "$BOARD_COMPAT" ] && [ -n "$BOARD_WIFI_TAG" ] || exit 1
+  done'; then
+  ok "board-variants.sh: all boards load with required fields"
+else
+  err "board-variants.sh: board entry missing required field"
+fi
+
+if bash -c 'source scripts/build-variants.sh
+  for v in openwrt-xxmesh immortalwrt-xxmesh; do
+    variant_load "$v" || exit 1
+    [ -n "$VARIANT_DEFAULT_REF" ] && [ -n "$VARIANT_CLONE_REPO" ] && [ -n "$VARIANT_CONFIG_EXTRA" ] || exit 1
+    for f in $VARIANT_CONFIG_EXTRA $VARIANT_CONFIG_ASSERT $VARIANT_PACKAGES_FILE $VARIANT_VERIFY_IMAGE_EXTRA; do
+      [ -f "$f" ] || { echo "missing $f" >&2; exit 1; }
+    done
+  done'; then
+  ok "build-variants.sh: all variants load and referenced files exist"
+else
+  err "build-variants.sh: variant missing field or referenced file"
+fi
+
+for f in scripts/Config-common.txt scripts/wireless.tpl scripts/board-apply.sh \
+         scripts/board-verify.sh scripts/board-verify.py; do
+  if [ -f "$f" ]; then ok "asset exists: $f"; else err "missing shared asset: $f"; fi
+done
+if grep -q '@WIFI_TAG@' scripts/wireless.tpl; then
+  ok "wireless.tpl keeps @WIFI_TAG@ placeholder"
+else
+  err "wireless.tpl lost @WIFI_TAG@ placeholder"
+fi
+
+echo "=========================================="
+if [ "$fail" -ne 0 ]; then
+  echo "CI-LINT FAILED"
+  exit 1
+fi
+echo "CI-LINT OK"

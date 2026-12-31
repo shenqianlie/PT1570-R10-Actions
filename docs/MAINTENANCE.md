@@ -30,7 +30,11 @@ build-ont-openwrt-xxmesh.yml (dispatch, variant=openwrt-xxmesh) ─────�
                                                                      ├─> build-ont-core.yml (workflow_call)
 build-ont-immortalwrt-xxmesh.yml (dispatch, variant=immortalwrt-xxmesh) ┘
 build-uboot-youhua.yml (dispatch, 独立 U-Boot)
+  select → scripts/uboot-select-boards.sh + BUILD_TS
+  build  → scripts/uboot-clone.sh（pin 来自 scripts/uboot-pin.sh）
+           → scripts/uboot-resolve-board.sh → 上游 build/verify → Release（ensure + cleanup）
 tools-regtool.yml (dispatch, 独立工具)
+ci-lint.yml (push / PR / dispatch, 离线护栏) → scripts/ci-lint.sh (+ check-upstream.py advisory)
 ```
 
 两条固件入口均默认集成 xxmesh（`xxmesh_ref` 均为可选输入），仅上游基座不同；`build-ont-unified.yml` 已更名为 `build-ont-openwrt-xxmesh.yml`。产物沿用上游镜像名并追加北京时间后缀 `BUILD_TS`（`scripts/ci-resolve-params.sh` 生成，`wf-build-firmware.sh` 落盘，core 同步用于 artifact 与 Release tag）。
@@ -48,6 +52,8 @@ core 的执行阶段（对应 P3TERX 的顺序）：
 9. `Verify board assets` → `scripts/board-verify.sh` + `scripts/wb-cache.sh check-packages`
 10. `Prepare restored cache` → `Upload config (test_only)` → `Build toolchain` → `Build firmware and verify image`（`scripts/wf-build-firmware.sh`）
 11. 上传产物与日志、保存缓存（`Save toolchain` 仅在未命中确定性键且工具链成功时保存；`Save ccache` 仅在固件构建成功时保存；`Prune stale caches` 每变体仅留 1 份 build/ccache）→ 生成并发布 Release（`wf-release-body.sh` → `Publish release` → `wf-release-ensure.sh` 草稿自愈 → `wf-release-cleanup.sh` 自动清理同家族旧 Release/tag）
+
+`ci-lint.yml` 与 `.github/dependabot.yml`（weekly 检查 GitHub Actions 大版本）构成仓库级护栏；`LICENSE` 为 MIT（仅覆盖本仓库自身资产）。U-Boot workflow 复用同一套发布自愈/清理脚本（`RELEASE_TAG` + `RELEASE_ASSET_DIR` 模式），标签为 `<TAG_BASE>-<YYYYMMDD-HHMM>`，与固件一致按家族清理旧版。
 
 ## 三、断言等价性核对
 

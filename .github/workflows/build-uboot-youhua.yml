@@ -1,7 +1,12 @@
-# ============================================================================
-# 统一 Youhua U-Boot 编译 workflow（PT1570-H10-CU-2P5G / PT1570-R10-CU-4GE）
-# ============================================================================
-# 对齐上游 lyq1996/rtl9617c-uboot@ab92a00e（2026-12-23 main HEAD，PT1570 灯表与板级 json 未变）：
+#
+# https://github.com/xcc360/PT1570-R10-Actions
+#
+# File: .github/workflows/build-uboot-youhua.yml
+# Description: Unified Youhua U-Boot build (PT1570-H10-CU-2P5G / PT1570-R10-CU-4GE)
+#
+# 对齐上游 lyq1996/rtl9617c-uboot（固定 ref，不接受漂移的 main）：
+#   * 固定点单一事实源在 scripts/uboot-pin.sh 的 UBOOT_REF_DEFAULT；
+#     dispatch 输入 uboot_ref 留空即使用该 pin，workflow 内不再写死 SHA。
 #   * 板级源码（board/ + dts + defconfig + board json）全部来自上游，本地不再
 #     保存任何重复的板级源码；stock 摘要直接读上游 board json 的 stock_sha256。
 #   * 本地 uboot/ 只保留设备专用原厂 stock 与两份灯表静态护栏：
@@ -9,13 +14,20 @@
 #       uboot/tools/{verify_cu_leds,verify_r10_leds}.py
 #   * board=both 时一次 dispatch 并行构建两块板（二选二），每板独立
 #     artifact / release tag；旧板名 youhua-pt1570-r10 自动映射到新名。
+#   * 标签与产物统一带北京时间后缀 <TAG_BASE>-<YYYYMMDD-HHMM>，发布后由
+#     scripts/wf-release-ensure.sh 自愈草稿、wf-release-cleanup.sh 清理同族旧版。
+#
+# 辅助脚本：
+#   scripts/uboot-select-boards.sh   board -> matrix JSON
+#   scripts/uboot-clone.sh           按 pin 浅克隆上游到 RUNNER_TEMP/uboot
+#   scripts/uboot-resolve-board.sh   board -> stock 摘要 / 灯表护栏 / tag 前缀
 #
 # 关键不变量：
 #   * stock 为每机唯一的 2 MiB 原厂 mtd0 备份（GPT/BL2/BL31），不可共享。
 #   * 上游 pack_boot.py 原样保留 GPT/BL2/BL31，只替换 BL33；本 workflow
 #     在 pack 后独立复核 payload provenance。
 #   * factory 分区 64 KiB（上游 defconfig），与当前 OpenWrt 布局一致。
-# ============================================================================
+#
 name: Youhua U-Boot (CU / R10)
 
 on:
@@ -31,9 +43,10 @@ on:
           - youhua-pt1570-r10-cu-4ge
         default: both
       uboot_ref:
-        description: 'lyq1996/rtl9617c-uboot ref（默认锁定命名对齐后的 HEAD）'
+        description: 'lyq1996/rtl9617c-uboot ref（留空 = scripts/uboot-pin.sh 的 UBOOT_REF_DEFAULT）'
         required: false
-        default: 'ab92a00e42b2629717320bcbdeffb79d8e96dc2d'
+        type: string
+        default: ''
       test_only:
         description: '只做注入与静态校验，不编译 BL33'
         required: false
@@ -46,109 +59,75 @@ on:
         default: false
 
 permissions:
-  contents: write
+  contents: read
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+  DEBIAN_FRONTEND: noninteractive
 
 jobs:
   select:
     name: Select boards
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
     outputs:
       boards: ${{ steps.pick.outputs.boards }}
+      build_ts: ${{ steps.ts.outputs.build_ts }}
     steps:
+      - name: Checkout build assets
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 1
+
       - name: Resolve board list
         id: pick
         shell: bash
         env:
           BOARD: ${{ inputs.board }}
+        run: bash "$GITHUB_WORKSPACE/scripts/uboot-select-boards.sh"
+
+      # 北京时间后缀只生成一次，两板 matrix 共用，避免跨分钟漂移。
+      - name: Compute build timestamp (Asia/Shanghai)
+        id: ts
+        shell: bash
         run: |
-          set -euo pipefail
-          case "$BOARD" in
-            both)
-              BOARDS='["youhua-pt1570-h10-cu-2p5g","youhua-pt1570-r10-cu-4ge"]'
-              ;;
-            youhua-pt1570-r10)
-              BOARDS='["youhua-pt1570-r10-cu-4ge"]'
-              ;;
-            youhua-pt1570-h10-cu-2p5g|youhua-pt1570-r10-cu-4ge)
-              BOARDS=$(printf '["%s"]' "$BOARD")
-              ;;
-            *)
-              echo "::error::未知板级 $BOARD"; exit 1
-              ;;
-          esac
-          echo "boards=$BOARDS" >> "$GITHUB_OUTPUT"
-          echo "  selected: $BOARDS"
+          TS="$(TZ=Asia/Shanghai date +%Y%m%d-%H%M)"
+          echo "build_ts=$TS" >> "$GITHUB_OUTPUT"
+          echo "BUILD_TS=$TS (shared by all matrix jobs)"
 
   build:
     needs: select
+    name: ${{ matrix.board }} / build
     strategy:
       fail-fast: false
       matrix:
         board: ${{ fromJSON(needs.select.outputs.boards) }}
-    name: ${{ matrix.board }} / build
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 90
+    permissions:
+      contents: write
     env:
       BOARD: ${{ matrix.board }}
+      BUILD_TS: ${{ needs.select.outputs.build_ts }}
     concurrency:
       group: youhua-uboot-${{ matrix.board }}-${{ github.ref }}
       cancel-in-progress: false
     steps:
       - name: Checkout assets
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 1
 
-      # ---- 上游源码：只 clone 固定 SHA，不覆盖任何板级文件 ----
-      - name: Clone upstream U-Boot (pinned SHA)
+      # ---- 上游源码：按 scripts/uboot-pin.sh 固定 ref 浅克隆，不覆盖任何板级文件 ----
+      - name: Clone upstream U-Boot (pinned ref)
         shell: bash
-        run: |
-          set -euo pipefail
-          REF="${{ inputs.uboot_ref || 'ab92a00e42b2629717320bcbdeffb79d8e96dc2d' }}"
-          U="$RUNNER_TEMP/uboot"
-          git init -q "$U"
-          git -C "$U" remote add origin https://github.com/lyq1996/rtl9617c-uboot.git
-          if ! git -C "$U" fetch -q --depth=1 origin "$REF"; then
-            echo "ERROR: 按 uboot_ref 拉取失败（不接受漂移的 main）" >&2
-            exit 1
-          fi
-          git -C "$U" checkout -q FETCH_HEAD
-          echo "UBOOT_DIR=$U" >> "$GITHUB_ENV"
-          echo "  HEAD = $(git -C "$U" rev-parse HEAD)"
+        env:
+          UBOOT_REF_INPUT: ${{ inputs.uboot_ref }}
+        run: bash "$GITHUB_WORKSPACE/scripts/uboot-clone.sh" "$RUNNER_TEMP/uboot"
 
       # ---- 板级 profile：stock 摘要来自上游 board json，灯表/标签按板映射 ----
       - name: Resolve board profile
         shell: bash
-        run: |
-          set -euo pipefail
-          U="$RUNNER_TEMP/uboot"
-          J="$U/tools/release/boards/$BOARD.json"
-          [ -f "$J" ] || { echo "::error::上游缺 $J（ref 不兼容？）"; exit 1; }
-          STOCK_SHA256=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["stock_sha256"])' "$J")
-          STOCK_B64="uboot/stocks/$BOARD/stock-mtd0.bin.b64"
-          case "$BOARD" in
-            youhua-pt1570-h10-cu-2p5g)
-              LAMP_DESC=board/youhua/pt1570-h10-cu/desc-2p5g.c
-              LAMP_GUARD=uboot/tools/verify_cu_leds.py
-              TAG_BASE=PT1570-H10-2P5G-CU-uboot
-              ;;
-            youhua-pt1570-r10-cu-4ge)
-              LAMP_DESC=board/youhua/pt1570-r10-cu/desc-4ge.c
-              LAMP_GUARD=uboot/tools/verify_r10_leds.py
-              TAG_BASE=PT1570-R10-4GE-CU-uboot
-              ;;
-            *)
-              echo "::error::未知板级 $BOARD"; exit 1
-              ;;
-          esac
-          [ -f "$GITHUB_WORKSPACE/$STOCK_B64" ] \
-            || { echo "::error::缺 stock 资产 $STOCK_B64"; exit 1; }
-          [ -f "$GITHUB_WORKSPACE/$LAMP_GUARD" ] \
-            || { echo "::error::缺灯表护栏 $LAMP_GUARD"; exit 1; }
-          echo "STOCK_SHA256=$STOCK_SHA256" >> "$GITHUB_ENV"
-          echo "STOCK_B64=$STOCK_B64" >> "$GITHUB_ENV"
-          echo "LAMP_DESC=$LAMP_DESC" >> "$GITHUB_ENV"
-          echo "LAMP_GUARD=$LAMP_GUARD" >> "$GITHUB_ENV"
-          echo "TAG_BASE=$TAG_BASE" >> "$GITHUB_ENV"
-          echo "  BOARD=$BOARD  STOCK=$STOCK_B64  SHA=$STOCK_SHA256  TAG=$TAG_BASE"
+        run: bash "$GITHUB_WORKSPACE/scripts/uboot-resolve-board.sh" "$UBOOT_DIR"
 
       # ---- stock 资产：base64 解码 + 尺寸/摘要/GPT/FIP 结构校验 ----
       - name: Decode and verify device stock
@@ -185,12 +164,17 @@ jobs:
             gcc make bc bison flex swig device-tree-compiler \
             xz-utils gzip openssl libssl-dev \
             python3 python3-pip python3-yaml cpio file
-          # Ubuntu 22.04 自带 cryptography 3.4.8 缺
+          # runner 自带 cryptography 可能 <42（22.04=3.4.8 / 24.04=41.0.7），缺
           # x509.Certificate.signature_algorithm_parameters，上游 pack_boot.py
-          # 的 check_sig() verify 阶段会抛 AttributeError；升到 >=42 让上游
-          # verify 完整跑通（不改上游代码）。
-          python3 -m pip install --user --upgrade 'cryptography>=42'
-          python3 -c 'import cryptography; from cryptography import x509; assert int(cryptography.__version__.split(".")[0])>=42; assert hasattr(x509.Certificate,"signature_algorithm_parameters"); print("  OK   cryptography",cryptography.__version__)'
+          # check_sig() verify 阶段会抛 AttributeError；升到 >=42 且不改上游
+          # 代码。Ubuntu 24.04 起 pip 受 PEP 668 限制，需 --break-system-packages。
+          CRYPTO_OK='import cryptography; from cryptography import x509; assert int(cryptography.__version__.split(".")[0])>=42; assert hasattr(x509.Certificate,"signature_algorithm_parameters")'
+          if python3 -c "$CRYPTO_OK" 2>/dev/null; then
+            echo "  OK   cryptography $(python3 -c 'import cryptography;print(cryptography.__version__)') (preinstalled)"
+          else
+            python3 -m pip install --user --break-system-packages --upgrade 'cryptography>=42'
+            python3 -c "$CRYPTO_OK; print('  OK   cryptography', cryptography.__version__)"
+          fi
           echo "  OK   toolchain: $(aarch64-linux-gnu-gcc --version | head -1)"
 
       # ---- 上游板级完整性 + 灯表护栏（只读校验，不覆盖）----
@@ -198,7 +182,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          U="$RUNNER_TEMP/uboot"
+          U="$UBOOT_DIR"
           for f in build.sh tools/release/pack_boot.py tools/release/build_bl33.sh \
                    tools/release/boards/$BOARD.json \
                    configs/${BOARD}_defconfig \
@@ -223,7 +207,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          U="$RUNNER_TEMP/uboot"
+          U="$UBOOT_DIR"
           mkdir -p "$U/tools/release/stocks/$BOARD"
           cp "$RUNNER_TEMP/stock/stock-mtd0.bin" \
              "$U/tools/release/stocks/$BOARD/stock-mtd0.bin"
@@ -234,9 +218,13 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          U="$RUNNER_TEMP/uboot"
+          U="$UBOOT_DIR"
           bash -n "$U/build.sh"
           bash -n "$U/tools/release/build_bl33.sh"
+          bash -n "$GITHUB_WORKSPACE/scripts/uboot-pin.sh"
+          bash -n "$GITHUB_WORKSPACE/scripts/uboot-select-boards.sh"
+          bash -n "$GITHUB_WORKSPACE/scripts/uboot-clone.sh"
+          bash -n "$GITHUB_WORKSPACE/scripts/uboot-resolve-board.sh"
           python3 -m py_compile "$U/tools/release/pack_boot.py" \
                                 "$GITHUB_WORKSPACE/$LAMP_GUARD"
           echo "  TEST_ONLY_OK=True（未编译 BL33，board=$BOARD）"
@@ -247,7 +235,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          U="$RUNNER_TEMP/uboot"
+          U="$UBOOT_DIR"
           cd "$U"
           ./build.sh "$BOARD" bl33
           BL33="$U/output/$BOARD/bl33.bin"
@@ -270,7 +258,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          U="$RUNNER_TEMP/uboot"
+          U="$UBOOT_DIR"
           BOARD_NAME="$BOARD"
           python3 - "$U" "$BOARD_NAME" <<'PY'
           import pathlib, sys
@@ -299,7 +287,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          U="$RUNNER_TEMP/uboot"
+          U="$UBOOT_DIR"
           O="$GITHUB_WORKSPACE/output-youhua-uboot"
           mkdir -p "$O"
           cp "$U/output/$BOARD/$BOARD.boot.bin"        "$O/${BOARD}-boot.bin"
@@ -314,21 +302,54 @@ jobs:
 
       - name: Upload artifacts
         if: ${{ !inputs.test_only }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
-          name: ${{ matrix.board }}-uboot-${{ github.run_number }}
+          name: ${{ matrix.board }}-uboot-${{ env.BUILD_TS }}
           path: output-youhua-uboot/
           if-no-files-found: error
           retention-days: 90
 
-      - name: Create release
+      # 发布失败（例如大文件上传超时）不直接判死：资产已完整上传但停在草稿态
+      # 时由 ensure 步骤 PATCH 转正；确无资产才让 job 失败。
+      - name: Publish release
+        id: publish
+        if: ${{ !inputs.test_only && inputs.create_release }}
+        shell: bash
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          source "$GITHUB_WORKSPACE/scripts/uboot-pin.sh"
+          TAG="$TAG_BASE-$BUILD_TS"
+          {
+            echo 'PT1570 无 FPGA 负担，factory 分区按上游调整为 64K，需要重建 UBI；如无必要请勿更新。stock 为设备专用备份，请确认型号后再刷。'
+            echo
+            echo "- board: \`$BOARD\`"
+            echo "- upstream: ${UBOOT_REPO_SLUG}@${UBOOT_HEAD}"
+            echo "- built: ${BUILD_TS} (Asia/Shanghai)"
+          } > release-notes.md
+          gh release create "$TAG" output-youhua-uboot/* \
+            --title "$TAG" \
+            --notes-file release-notes.md
+
+      - name: Ensure release is published (self-heal draft)
         if: ${{ !inputs.test_only && inputs.create_release }}
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          TAG="$TAG_BASE-${{ github.run_number }}"
-          gh release create "$TAG" output-youhua-uboot/* \
-            --title "$TAG" \
-            --notes 'PT1570-R10/H10 无 FPGA 负担，factory 分区按上游调整为 64K，需要重建 UBI；如无必要请勿更新。stock 为设备专用备份，请确认型号后再刷。'
+          RELEASE_TAG="$TAG_BASE-$BUILD_TS" \
+          RELEASE_ASSET_DIR="$GITHUB_WORKSPACE/output-youhua-uboot" \
+            bash "$GITHUB_WORKSPACE/scripts/wf-release-ensure.sh"
+
+      - name: Clean up superseded releases and tags
+        if: ${{ !inputs.test_only && inputs.create_release }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          RELEASE_TAG="$TAG_BASE-$BUILD_TS" \
+            bash "$GITHUB_WORKSPACE/scripts/wf-release-cleanup.sh"

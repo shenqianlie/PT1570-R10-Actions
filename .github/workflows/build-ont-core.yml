@@ -45,9 +45,9 @@ on:
         default: false
         type: boolean
 
+# 顶层只给只读；写权限（Release/缓存清理）仅授予 build job。
 permissions:
-  contents: write
-  actions: write
+  contents: read
 
 # 集中可调参数（参照 P3TERX/Actions-OpenWrt 的 env 约定）
 env:
@@ -61,7 +61,7 @@ env:
 jobs:
   select:
     name: Resolve boards
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     outputs:
       boards: ${{ steps.pick.outputs.boards }}
       build_ts: ${{ steps.ts.outputs.build_ts }}
@@ -91,6 +91,9 @@ jobs:
   build:
     name: ${{ matrix.board }} / ${{ inputs.variant }}
     needs: select
+    permissions:
+      contents: write
+      actions: write
     if: ${{ needs.select.outputs.boards != '[]' }}
     strategy:
       fail-fast: false

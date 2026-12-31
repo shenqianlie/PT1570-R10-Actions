@@ -11,7 +11,9 @@
 上游仓库 URL，统一复用 `scripts/wf-clone-source.sh` 拉取。两条基线均默认集成 xxmesh。
 
 U-Boot 仍独立跟踪 `lyq1996/rtl9617c-uboot@main` 并保留固定 ref（涉及 BL2/BL31 与
-设备专用 stock，不能随 HEAD 漂移），仅在真实有新提交且验证通过后更新。
+设备专用 stock，不能随 HEAD 漂移），仅在真实有新提交且验证通过后更新。固定点唯一
+事实源在 `scripts/uboot-pin.sh` 的 `UBOOT_REF_DEFAULT`；workflow 输入的 `uboot_ref`
+留空即取该值，workflow 本身不再内联 40 位 SHA（`check-upstream.py` 会检查）。
 
 PON/LuCI feed（`crysister/rtl9617c-packages@main`）同样不锁 SHA，随 `feeds update -a`
 滚动。源码与 feed 都滚动时，靠 `scripts/wf-verify-source.sh`、
@@ -27,7 +29,8 @@ DTS/2.5G 架构防回退、包闭包、双公钥/双镜像源、时区/NTP、LuC
 | 两板 ImmortalWrt 源码（immortalwrt-xxmesh） | `scripts/build-variants.sh` + `scripts/wf-clone-source.sh` | **滚动** `master` HEAD；`source_ref` 可临时覆盖 |
 | XXMesh 组件 | `scripts/wf-add-xxmesh.sh` | **滚动** `main` HEAD；`xxmesh_ref` 可临时覆盖 |
 | PON/LuCI feed | `scripts/diy-part1.sh` + `scripts/wf-feeds-update.sh` | 滚动 `main`，不锁 SHA |
-| U-Boot | `.github/workflows/build-uboot-youhua.yml` 的 `uboot_ref` | 固定 `ab92a00e42b2629717320bcbdeffb79d8e96dc2d`（2026-12-23 main HEAD） |
+| kenzok8 feed（Argon 主题） | `scripts/diy-part1.sh` | **滚动** `master` HEAD，不锁 SHA |
+| U-Boot | `scripts/uboot-pin.sh` 的 `UBOOT_REF_DEFAULT` | 固定 `ab92a00e42b2629717320bcbdeffb79d8e96dc2d`（2026-12-23 main HEAD）；`uboot_ref` 输入留空取该值 |
 
 ## 两机型统一项（2026-11-29；2026-12-08 移除 PT1500-H10）
 
@@ -59,12 +62,13 @@ DTS/2.5G 架构防回退、包闭包、双公钥/双镜像源、时区/NTP、LuC
 
 ## 上游更新时的标准流程
 
-1. `python3 scripts/check-upstream.py`：确认 OpenWrt 处于滚动模式、U-Boot 固定 ref 跟上 HEAD。
-2. 直接跑 `board=all`、`test_only=true`：两板最新源码 + 最新 feed 全量断言。
-3. 全部 job success 且日志出现 `ALL ASSERTIONS PASSED` 后，再跑
+1. `bash scripts/ci-lint.sh`：离线护栏（脚本/YAML 语法、选择器与数据表自测、脚本引用完整性）。
+2. `python3 scripts/check-upstream.py`：确认两条固件基线/xxmesh/kenzok8 处于滚动模式、U-Boot 固定 ref 跟上 HEAD（已覆盖全部上游）。
+3. 直接跑 `board=all`、`test_only=true`：两板最新源码 + 最新 feed 全量断言。
+4. 全部 job success 且日志出现 `ALL ASSERTIONS PASSED` 后，再跑
    `test_only=false`（按需 `create_release=true`）正式编译。
-4. release / BUILD_INFO 里用 `$SOURCE_HASH` 记录本轮实际源码 SHA，便于回溯。
-5. 实机回归：R10/CU 看 WiFi 双卡枚举、hostapd、5G/2.4G、多 SSID；H10-CU 另看 2.5G link、
+5. release / BUILD_INFO 里用 `$SOURCE_HASH` 记录本轮实际源码 SHA，便于回溯。
+6. 实机回归：R10/CU 看 WiFi 双卡枚举、hostapd、5G/2.4G、多 SSID；H10-CU 另看 2.5G link、
    PON 注册、面板灯、WAN/VLAN 1101、APK 源；两板都看首页温度/CPU 使用率与
    `uci show system.ntp.server`。
 

@@ -10,7 +10,7 @@ CI 结构参照 [P3TERX/Actions-OpenWrt](https://github.com/P3TERX/Actions-OpenW
 
 ## 构建通道
 
-仓库有 **5 个 workflow 文件**：4 条 `workflow_dispatch` 入口（3 条构建 + 1 条工具）+ 1 条 `workflow_call` 构建核心。
+仓库有 **6 个 workflow 文件**：4 条 `workflow_dispatch` 入口（3 条构建 + 1 条工具）+ 1 条 `workflow_call` 构建核心 + 1 条离线 lint 护栏。
 
 | Workflow | 角色 | 说明 |
 |---|---|---|
@@ -19,6 +19,7 @@ CI 结构参照 [P3TERX/Actions-OpenWrt](https://github.com/P3TERX/Actions-OpenW
 | `build-ont-immortalwrt-xxmesh.yml` | 固件入口：`immortalwrt-xxmesh` | 调用 core，ImmortalWrt 基线 + xxmesh；暴露 `xxmesh_ref` |
 | `build-uboot-youhua.yml` | U-Boot 独立入口 | `board=both` 一次构建 R10 / H10-CU 两块板 |
 | `tools-regtool.yml` | 诊断工具入口 | 仅 artifact |
+| `ci-lint.yml` | 离线护栏（push / PR / 手动） | `scripts/ci-lint.sh`：语法、YAML、选择器/数据表自测；主分支顺带核对上游策略（不阻塞 PR） |
 
 两条固件入口的 `board` 选项相同：
 
@@ -53,7 +54,7 @@ CI 结构参照 [P3TERX/Actions-OpenWrt](https://github.com/P3TERX/Actions-OpenW
 | 缓存键与编译并行度 | `scripts/wb-cache.sh` |
 | Release 正文文案 | `scripts/build-variants.sh` 中的 `VARIANT_RELEASE_*` |
 
-改完后先跑 `test_only=true` 验证，再跑 `test_only=false` 正式编译；完整流程见 [`docs/MAINTENANCE.md`](docs/MAINTENANCE.md)。
+改完后本地先跑 `bash scripts/ci-lint.sh`（秒级离线护栏：`bash -n`、Python 语法、YAML、选择器/数据表、脚本引用完整性），再跑 `test_only=true` 验证，最后 `test_only=false` 正式编译；完整流程见 [`docs/MAINTENANCE.md`](docs/MAINTENANCE.md)。
 
 ## 产物约定
 
@@ -68,15 +69,17 @@ CI 结构参照 [P3TERX/Actions-OpenWrt](https://github.com/P3TERX/Actions-OpenW
   build-ont-immortalwrt-xxmesh.yml   固件入口 immortalwrt-xxmesh（薄入口）
   build-uboot-youhua.yml      U-Boot 入口
   tools-regtool.yml           诊断工具 regtool 入口（仅 artifact）
+  ci-lint.yml                 离线护栏（push / PR / 手动）
+scripts/
   board-apply.sh              两板共用板级注入与硬断言（按 board-variants 分支）
   board-verify.sh / .py       两板共用板级静态断言（按 board-variants 分支）
   Config-common.txt           两板统一 .config 基线
   wireless.tpl                两板共用 wireless 模板（@WIFI_TAG@）
-scripts/
   board-variants.sh           板型参数表（单一事实源）
   build-variants.sh           变体配置表（单一事实源）
   ci-select-boards.sh         board 输入 -> matrix JSON
   ci-resolve-params.sh        板型 + 变体参数 -> GITHUB_ENV
+  ci-lint.sh                  离线护栏主脚本（本地/CI 通用）
   diy-part1.sh                feeds 更新前钩子（P3TERX 约定）
   diy-part2.sh                feeds 安装后资产注入钩子（P3TERX 约定）
   wf-feeds-update.sh          diy-part1 + feeds update -a（带失败诊断）
@@ -92,7 +95,13 @@ scripts/
   wf-install-deps.sh          编译依赖
   wb-cache.sh                 缓存 / 并行度 / 诊断 / 包闭包检查
   apply-common-system.sh      两机型公共基线注入
-  check-upstream.py           上游滚动/固定 ref 策略核对
+  check-upstream.py           上游滚动/固定 ref 策略核对（openwrt/immortalwrt/xxmesh/kenzok8/uboot）
+  wf-release-ensure.sh        Release 资产校验 + 草稿自动转正
+  wf-release-cleanup.sh       按 tag 家族清理被替代的旧 Release 与 tag
+  uboot-pin.sh                U-Boot 上游固定点唯一事实源（UBOOT_REF_DEFAULT）
+  uboot-select-boards.sh      U-Boot board 输入 -> matrix JSON
+  uboot-clone.sh              按 pin 浅克隆上游 U-Boot
+  uboot-resolve-board.sh      板级 profile（stock 摘要 / 灯表护栏 / tag 前缀）
   config-*.txt / packages-*.txt  变体配置片段与强制包清单
   files-common/               两机型共用 LuCI 首页与 uci-defaults（单一事实源）
   apk-keys/                   两机型共用 apk 公钥（唯一副本）
@@ -136,3 +145,7 @@ docs/                         历史记录、同步策略与维护指南
 完整演进时间线、根因分析与上游对照见 [`docs/PROJECT-HISTORY-20261117.md`](docs/PROJECT-HISTORY-20261117.md)。
 已被取代的旧 workflow / 资产可从备份 tag 恢复：
 `backup/pre-single-entry-20261125`、`backup/pre-uboot-unify-20261125`、`backup/pre-legacy-wf-removal-20261125`、`backup/pre-consolidation-main-20261125`。
+
+## 许可
+
+本仓库自身的脚本、workflow 与文档以 [MIT License](LICENSE) 发布（Copyright (c) 2026 xcc360）；上游源码、固件与组件仍遵循各自上游许可。
