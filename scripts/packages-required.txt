@@ -1,5 +1,5 @@
 # 两机型、所有变体 defconfig 后必须选中的包（CONFIG_PACKAGE_<name>=y）。
-# 修改预装软件基线只需改本清单 + boards/<board>/Config.txt，无需改 workflow。
+# 修改预装软件基线只需改本清单 + scripts/Config-common.txt，无需改 workflow。
 # 变体专属增量见 packages-<variant>.txt。
 wpad-openssl
 hostapd-common

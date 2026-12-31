@@ -11,7 +11,7 @@
 
 ## 结论 1：板级 DTS、面板灯、按键已全部上游化，不需要再保留旧补丁
 
-在两个上游 HEAD 上用本仓库的完整断言做干跑（含 `boards/*/scripts/apply.sh`、`boards/*/scripts/verify.py`、`scripts/wf-verify-source.sh`）：
+在两个上游 HEAD 上用本仓库的完整断言做干跑（含 `scripts/board-apply.sh`、`scripts/board-verify.sh`、`scripts/wf-verify-source.sh`）：
 
 - PT1570-R10：89 项断言全通过；PT1570-H10-CU：80 项断言全通过；`wf-verify-source.sh` 全通过。
 - 两上游的板级硬件文件**逐字节一致**：
@@ -45,9 +45,9 @@
 
 ## 结论 2：仍必须保留的设置
 
-1. **`boards/<board>/Config.txt` 中的 `CONFIG_PACKAGE_kmod-gpio-button-hotplug=y`**：截至上游 HEAD，`target/linux/taurus/image/Makefile` 的 `DEVICE_PACKAGES` 仍未列该包，`config-6.18` 也没有 `CONFIG_KEYBOARD_GPIO`/`gpio-keys`。**删除会导致 reset / 指示灯 / Wi-Fi 三键全部失效**，所以这条必须留。
-2. **`apply.sh` 中的 `wpad-mbedtls` 包卫生**：当前上游 `image/Makefile` 已不含 `wpad-mbedtls`，该 `sed` 现在是防御性 no-op；因本仓库 `Config.txt` 固定 `wpad-openssl`，保留以免将来上游回引入造成 PROVIDES/CONFLICTS。
-3. **个性化资产（与上游板级无关，必须保留）**：三把 apk 公钥 `scripts/apk-keys/*.pem`、两板预置 `wireless`（型号+频段 SSID / 开放网络 / ch36 HE160 + ch6 HE40）、`apply-common-system.sh`（时区/NTP/国内双镜像源/LuCI 首页）、`files-common/`（LAN/DHCP 首启、USB 自动挂载）、Config.txt 软件基线（Argon/IPTV v2/QoS v2/fullcone NAT/tailscale 等）、`config-xxmesh.txt` 与 `wf-add-xxmesh.sh`（`enabled=0`，不接管预置 Wi-Fi）。
+1. **`scripts/Config-common.txt` 中的 `CONFIG_PACKAGE_kmod-gpio-button-hotplug=y`**：截至上游 HEAD，`target/linux/taurus/image/Makefile` 的 `DEVICE_PACKAGES` 仍未列该包，`config-6.18` 也没有 `CONFIG_KEYBOARD_GPIO`/`gpio-keys`。**删除会导致 reset / 指示灯 / Wi-Fi 三键全部失效**，所以这条必须留。
+2. **`board-apply.sh` 中的 `wpad-mbedtls` 包卫生**：当前上游 `image/Makefile` 已不含 `wpad-mbedtls`，该 `sed` 现在是防御性 no-op；因本仓库 `Config.txt` 固定 `wpad-openssl`，保留以免将来上游回引入造成 PROVIDES/CONFLICTS。
+3. **个性化资产（与上游板级无关，必须保留）**：三把 apk 公钥 `scripts/apk-keys/*.pem`、两板共用 `wireless.tpl` 预置（型号+频段 SSID / 开放网络 / ch36 HE160 + ch6 HE40）、`apply-common-system.sh`（时区/NTP/国内双镜像源/LuCI 首页）、`files-common/`（LAN/DHCP 首启、USB 自动挂载）、Config-common.txt 软件基线（Argon/IPTV v2/QoS v2/fullcone NAT/tailscale 等）、`config-xxmesh.txt` 与 `wf-add-xxmesh.sh`（`enabled=0`，不接管预置 Wi-Fi）。
 4. **U-Boot 本地资产**：`uboot/stocks/<board>/stock-mtd0.bin.b64`（设备专用 2 MiB 原厂备份，上游只存 `stock_sha256` 不分发二进制）与 `uboot/tools/{verify_cu_leds,verify_r10_leds}.py`（面板灯顺序静态护栏）仍必须保留。两板的 `desc-2p5g.c` / `desc-4ge.c` 在固定 SHA `ad056996` 与上游 `main` `ab92a00e` **完全一致**，两份灯表护栏对两者均通过；`boards/*.json` 中的 `stock_sha256` 与 `bl33_budget` 也未变。
 
 ## U-Boot 固定 ref 已升级到 `ab92a00e`

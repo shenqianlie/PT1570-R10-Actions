@@ -13,27 +13,35 @@ source "$ROOT/scripts/build-variants.sh"
 board_load "${BOARD:-}"
 variant_load "${VARIANT:-openwrt-xxmesh}"
 
-ASSET_DIR="$GITHUB_WORKSPACE/boards/$BOARD"
-[ -d "$ASSET_DIR" ] \
-  || { echo "::error::missing unified board directory boards/$BOARD" >&2; exit 1; }
-CONFIG_FILE="$ASSET_DIR/Config.txt"
-APPLY_SCRIPT="$ASSET_DIR/scripts/apply.sh"
-VERIFY_SCRIPT="$ASSET_DIR/scripts/verify.py"
-for f in "$CONFIG_FILE" "$APPLY_SCRIPT"; do
+# 两板共用同一套脚本/配置/无线模板（板型参数由 board-variants.sh 驱动）。
+CONFIG_FILE="$ROOT/scripts/Config-common.txt"
+APPLY_SCRIPT="$ROOT/scripts/board-apply.sh"
+VERIFY_SCRIPT="$ROOT/scripts/board-verify.sh"
+for f in "$CONFIG_FILE" "$APPLY_SCRIPT" "$VERIFY_SCRIPT" "$ROOT/scripts/wireless.tpl"; do
   [ -f "$f" ] || { echo "::error::missing asset $f" >&2; exit 1; }
 done
-[ -f "$VERIFY_SCRIPT" ] || VERIFY_SCRIPT=''
-ASSET_HASH=$(python3 - "$ASSET_DIR" <<'PY'
+ASSET_HASH=$(python3 - "$ROOT" <<'PY'
 import hashlib, os, sys
 root = sys.argv[1]
+files = [
+    'scripts/board-variants.sh',
+    'scripts/build-variants.sh',
+    'scripts/board-apply.sh',
+    'scripts/board-verify.sh',
+    'scripts/board-verify.py',
+    'scripts/wireless.tpl',
+    'scripts/Config-common.txt',
+    'scripts/config-xxmesh.txt',
+    'scripts/config-assert-xxmesh.txt',
+    'scripts/packages-required.txt',
+    'scripts/packages-xxmesh.txt',
+]
 h = hashlib.sha256()
-for dp, dns, fns in os.walk(root):
-    dns[:] = [d for d in dns if d != '.git']
-    for f in sorted(fns):
-        p = os.path.join(dp, f)
-        h.update(os.path.relpath(p, root).replace('\\', '/').encode())
-        with open(p, 'rb') as fh:
-            h.update(hashlib.sha256(fh.read()).digest())
+for rel in files:
+    p = os.path.join(root, rel)
+    h.update(rel.encode())
+    with open(p, 'rb') as fh:
+        h.update(hashlib.sha256(fh.read()).digest())
 print(h.hexdigest())
 PY
 )
@@ -52,7 +60,8 @@ BUILD_TS="$(python3 -c 'from datetime import datetime, timezone, timedelta; prin
   echo "PROFILE=$BOARD_PROFILE"
   echo "DTS=$BOARD_DTS"
   echo "COMPAT=$BOARD_COMPAT"
-  echo "ASSET_DIR=$ASSET_DIR"
+  echo "BOARD_DTSI=$BOARD_DTSI"
+  echo "BOARD_WIFI_TAG=$BOARD_WIFI_TAG"
   echo "CONFIG_FILE=$CONFIG_FILE"
   echo "APPLY_SCRIPT=$APPLY_SCRIPT"
   echo "VERIFY_SCRIPT=$VERIFY_SCRIPT"

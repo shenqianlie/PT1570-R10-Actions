@@ -1,5 +1,5 @@
 # XXMesh（xxxpush/xxmesh）组件配置；两条固件基线均加载（openwrt-xxmesh / immortalwrt-xxmesh）
-# 叠加在 boards/<board>/Config.txt 之后，其余个性化软件基线完全沿用 Config.txt。
+# 叠加在 scripts/Config-common.txt 之后，其余个性化软件基线完全沿用 Config-common.txt。
 CONFIG_PACKAGE_zmeshd-ir=y
 CONFIG_PACKAGE_zmeshd=y
 CONFIG_PACKAGE_zmesh-ctl=y

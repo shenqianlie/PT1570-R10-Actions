@@ -190,8 +190,8 @@ jobs:
         run: |
           set -e
           if [ -n "$VERIFY_SCRIPT" ] && [ -f "$VERIFY_SCRIPT" ]; then
-            SRC_DIR="$BUILD_ROOT" ASSET_DIR="$ASSET_DIR" \
-              GITHUB_WORKSPACE="$GITHUB_WORKSPACE" python3 "$VERIFY_SCRIPT"
+            SRC_DIR="$BUILD_ROOT" GITHUB_WORKSPACE="$GITHUB_WORKSPACE" \
+              bash "$VERIFY_SCRIPT"
           else
             echo "::warning::no board verify script; relying on Configure assertions"
           fi

@@ -41,10 +41,10 @@ CI 结构参照 [P3TERX/Actions-OpenWrt](https://github.com/P3TERX/Actions-OpenW
 
 | 想改什么 | 改哪里 |
 |---|---|
-| 预装软件包 / `.config` 基线 | `boards/<board>/Config.txt` + `scripts/packages-required.txt` |
+| 预装软件包 / `.config` 基线 | `scripts/Config-common.txt` + `scripts/packages-required.txt` |
 | 新增/调整构建变体（基线、clone 脚本、额外配置/包/断言） | `scripts/build-variants.sh` + 对应 `scripts/config-*.txt`、`packages-*.txt`、`wf-verify-*.sh` |
-| 新增板型 | `scripts/board-variants.sh` + `boards/<board>/` 同构资产 |
-| 板级 DTS / LED / wireless / 包卫生 | `boards/<board>/scripts/apply.sh`、`verify.py`、`files/etc/config/wireless` |
+| 新增板型 | `scripts/board-variants.sh` 登记参数 + `scripts/board-apply.sh` / `board-verify.py` 补板级分支 |
+| 板级 DTS / LED / wireless / 包卫生 | `scripts/board-apply.sh`、`scripts/board-verify.py`、`scripts/wireless.tpl` |
 | feeds 源与 feeds 阶段修复 | `scripts/diy-part1.sh`（更新前）、`scripts/wf-feeds.sh`（更新后） |
 | 时区、NTP、apk 公钥、镜像源、首页、LAN/DHCP 首启 | `scripts/apply-common-system.sh`、`scripts/files-common/`、`scripts/apk-keys/` |
 | 源码基线硬断言（rtw89 补丁、WiFi 默认） | `scripts/wf-verify-source.sh` |
@@ -68,7 +68,10 @@ CI 结构参照 [P3TERX/Actions-OpenWrt](https://github.com/P3TERX/Actions-OpenW
   build-ont-immortalwrt-xxmesh.yml   固件入口 immortalwrt-xxmesh（薄入口）
   build-uboot-youhua.yml      U-Boot 入口
   tools-regtool.yml           诊断工具 regtool 入口（仅 artifact）
-boards/<board>/               各板 Config.txt / scripts / files/etc/config/wireless
+  board-apply.sh              两板共用板级注入与硬断言（按 board-variants 分支）
+  board-verify.sh / .py       两板共用板级静态断言（按 board-variants 分支）
+  Config-common.txt           两板统一 .config 基线
+  wireless.tpl                两板共用 wireless 模板（@WIFI_TAG@）
 scripts/
   board-variants.sh           板型参数表（单一事实源）
   build-variants.sh           变体配置表（单一事实源）
@@ -118,14 +121,14 @@ docs/                         历史记录、同步策略与维护指南
 
 ## 资产归属规则
 
-1. 两板资产统一放在 `boards/<board>/`；新增机型沿用同构目录，并在 `scripts/board-variants.sh` 登记参数，不再在仓库根目录新增机型专属 Config / scripts / overlay。
+1. 两板共用资产集中在 `scripts/`：板型参数登记在 `scripts/board-variants.sh`，公共注入/断言写 `scripts/board-apply.sh`、`scripts/board-verify.py`，板级差异只保留 `case "$BOARD"` 分支与独立参数；不再维护 `boards/<board>/` 副本目录。
 2. R10 与 H10-CU 走主线 `rtw89`：只注入 DTS、device mk、wireless 配置与 AP firmware，不再注入私有 `rtl_ax_ap` 驱动源码。
 3. 机型差异不合并：DTS、LED GPIO、2.5G PHY、校准表、profile 名、SSID 一律按机型独立。
-4. 先护栏后编译：资产改动先跑 `test_only`；`boards/<board>/scripts/verify.py`、`scripts/wf-verify-*.sh` 与 defconfig 检查全部通过后才允许正式编译。
+4. 先护栏后编译：资产改动先跑 `test_only`；`scripts/board-verify.sh`（内部 `board-verify.py`）、`scripts/wf-verify-*.sh` 与 defconfig 检查全部通过后才允许正式编译。
 5. 发布必须实机验证：实验固件刷机前先进 U-Boot Web Failsafe 备份 `factory`，观察温度并抓 `dmesg | grep -i rtw89` 复核。
 6. U-Boot 不保存上游板级副本：只保留每机唯一的 stock 与灯表护栏；stock 摘要直接读上游 board json。
-7. 软件源公钥只存 `scripts/apk-keys/` 一份（`openwrt-snapshots.pem`、`immortalwrt-25.12.pem`、`openwrt-25.12.pem`），由编译期注入两板 rootfs；不再在 `boards/*/files/etc/apk/keys/` 存副本。
-8. 共性文件只保留单一事实源：LuCI 首页 `10_system.js` / `luci.rtl9617c-system` 与首启 uci-defaults 只在 `scripts/files-common/`；IPTV v2 中文走上游 `luci-i18n-rtl9617c-iptv-v2-zh-cn`，不覆盖上游 JS / `menu.json`。`boards/<board>/` 仅放本板差异，避免同一文件多处定义后漂移。
+7. 软件源公钥只存 `scripts/apk-keys/` 一份（`openwrt-snapshots.pem`、`immortalwrt-25.12.pem`、`openwrt-25.12.pem`），由编译期注入两板 rootfs。
+8. 共性文件只保留单一事实源：LuCI 首页 `10_system.js` / `luci.rtl9617c-system` 与首启 uci-defaults 只在 `scripts/files-common/`；IPTV v2 中文走上游 `luci-i18n-rtl9617c-iptv-v2-zh-cn`，不覆盖上游 JS / `menu.json`；`Config-common.txt` 与 `wireless.tpl` 同样只有一份，避免同一文件多处定义后漂移。
 9. CI 流程与配置分离：workflow 只编排阶段与调用脚本；板型、变体、包清单、断言均以数据表/独立脚本维护，禁止在 workflow 内新增大段内联逻辑。
 
 ## 历史

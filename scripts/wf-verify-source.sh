@@ -38,15 +38,19 @@ done
 echo "  OK   rtw89 WFO RX 补丁按内容确认：$WFO_FOUND"
 echo "  OK   rtw89 5G 基线补丁齐全（新 104/121/131/132 或旧 100/103/105/106）"
 
-echo "STEP: 两板预置 WiFi 默认配置断言"
-WF_R10="$GITHUB_WORKSPACE/boards/pt1570-r10/files/etc/config/wireless"
-WF_CU="$GITHUB_WORKSPACE/boards/pt1570-h10-cu/files/etc/config/wireless"
-for f in "$WF_R10" "$WF_CU"; do
-  [ -s "$f" ] || { echo "::error::缺 WiFi 默认配置 $f"; exit 1; }
-  grep -qE "^[[:space:]]*option ssid 'PT1570-[A-Za-z0-9-]+-(5G|2\\.4G)'$" "$f" \
-    || { echo "::error::$f SSID 未按 型号+频段 命名"; exit 1; }
-  enc_n=$(grep -c "option encryption 'none'" "$f" || true)
-  [ "$enc_n" -ge 2 ] || { echo "::error::$f 默认 WiFi 不是不加密"; exit 1; }
-  ! grep -q "option key" "$f" || { echo "::error::$f 不应残留 option key"; exit 1; }
+echo "STEP: 两板预置 WiFi 模板渲染断言"
+WF_TPL="$GITHUB_WORKSPACE/scripts/wireless.tpl"
+[ -s "$WF_TPL" ] || { echo "::error::缺 WiFi 模板 $WF_TPL"; exit 1; }
+grep -q '@WIFI_TAG@' "$WF_TPL" \
+  || { echo "::error::$WF_TPL 缺 @WIFI_TAG@ 占位符"; exit 1; }
+WF_RENDER=$(mktemp)
+trap 'rm -f "$WF_RENDER"' EXIT
+for tag in R10 H10-CU; do
+  sed "s|@WIFI_TAG@|$tag|g" "$WF_TPL" > "$WF_RENDER"
+  grep -qE "^[[:space:]]*option ssid 'PT1570-[A-Za-z0-9-]+-(5G|2\\.4G)'$" "$WF_RENDER" \
+    || { echo "::error::$WF_TPL ($tag) SSID 未按 型号+频段 命名"; exit 1; }
+  enc_n=$(grep -c "option encryption 'none'" "$WF_RENDER" || true)
+  [ "$enc_n" -ge 2 ] || { echo "::error::$WF_TPL ($tag) 默认 WiFi 不是不加密"; exit 1; }
+  ! grep -q "option key" "$WF_RENDER" || { echo "::error::$WF_TPL ($tag) 不应残留 option key"; exit 1; }
 done
-echo "  OK   R10/H10-CU WiFi：SSID=型号+频段，默认不加密"
+echo "  OK   R10/H10-CU WiFi 模板：SSID=型号+频段，默认不加密"

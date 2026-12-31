@@ -15,7 +15,7 @@ U-Boot 仍独立跟踪 `lyq1996/rtl9617c-uboot@main` 并保留固定 ref（涉�
 
 PON/LuCI feed（`crysister/rtl9617c-packages@main`）同样不锁 SHA，随 `feeds update -a`
 滚动。源码与 feed 都滚动时，靠 `scripts/wf-verify-source.sh`、
-`scripts/wf-configure.sh`、`scripts/wf-verify-image.sh` 与板级 `verify.py` 的硬断言兜底：
+`scripts/wf-configure.sh`、`scripts/wf-verify-image.sh` 与 `scripts/board-verify.py` 的硬断言兜底：
 DTS/2.5G 架构防回退、包闭包、双公钥/双镜像源、时区/NTP、LuCI 首页、FIT/UBI 布局。
 任一断言失败即终止，不允许「跳过断言换固件」。
 
@@ -54,7 +54,7 @@ DTS/2.5G 架构防回退、包闭包、双公钥/双镜像源、时区/NTP、LuC
   旧文档里笼统写的 8 MiB 属于天邑/旧设备实测值，不可套用到友华两板
 - 首启 `uci-defaults/98-pt15xx-lan-dhcp` 显式启用 dnsmasq `dhcpv4='server'`
   （上游默认不设该项会导致 67 端口不监听）
-- 软件选择：两份 `Config.txt` 公共段完全一致；默认 QoS v2 + `tc-tiny`，
+- 软件选择：两板共用 `scripts/Config-common.txt`（单一事实源）；默认 QoS v2 + `tc-tiny`，
   QoS v1 因 `CONFLICTS` 必须关闭
 
 ## 上游更新时的标准流程
@@ -70,14 +70,15 @@ DTS/2.5G 架构防回退、包闭包、双公钥/双镜像源、时区/NTP、LuC
 
 ## 兼容层原则
 
-- 两板源码统一后，板级资产仍各管各的：`boards/<board>/`；但共性资产只留一份：
-  公钥在 `scripts/apk-keys/`、LuCI 首页与首启脚本在 `scripts/files-common/`。
-  禁止在板级目录再存副本。
+- 两板共用资产只留一份：公钥在 `scripts/apk-keys/`、LuCI 首页与首启脚本在
+  `scripts/files-common/`、配置在 `scripts/Config-common.txt`、无线模板在
+  `scripts/wireless.tpl`；板级差异只在 `scripts/board-variants.sh` 参数与
+  `board-apply.sh` / `board-verify.py` 的板级分支。
 - H10-CU 的 PON/LuCI 资产来自 `crysister/rtl9617c-packages` feed；
-  `apply.sh` 同时搜索源码树与 `feeds/rtl9617c/`。
+  `board-apply.sh` 同时搜索源码树与 `feeds/rtl9617c/`。
 - H10-CU 的 P6 驱动标记 `ni_te_flow.c` / `ni_p6.c` 二选一；上游再改名时只改这一处。
 - IPTV v2 中文界面使用上游 `luci-i18n-rtl9617c-iptv-v2-zh-cn`（`po/zh_Hans` 经 `po2lmo` 生成 `.lmo`）；本仓不再覆盖上游 4 JS + `menu.json`，也不添加额外翻译。
-- 缓存键按「板型 + 变体 + 工具链定义文件指纹」分桶（`scripts/wb-cache.sh key`），上游新增内核/驱动补丁不会令 toolchain / ccache 失效；GCC/binutils/musl/kernel-headers 升级才触发工具链重建。`dl` 全仓共享每周一份，`Prune stale caches` 控制总量在 10 GiB 配额内；不要手工混用不同基线的 build_dir/staging_dir。
+- 缓存键按「变体 + 工具链定义文件指纹」分桶（`scripts/wb-cache.sh key`），两板共享同一份工具链 / build / ccache 缓存；上游新增内核/驱动补丁不会令缓存失效，GCC/binutils/musl/kernel-headers 升级才触发工具链重建。build 键确定性不带 run_id（命中即不再上传），ccache 每轮增长、每变体只保留最新一份；`dl` 全仓共享每周一份，`Prune stale caches` 控制总量在 10 GiB 配额内；不要手工混用不同基线的 build_dir/staging_dir。
 
 ## 禁止事项
 

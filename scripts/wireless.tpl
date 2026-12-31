@@ -1,3 +1,5 @@
+# 两机型共用预置 wireless 模板：@WIFI_TAG@ 由 scripts/board-variants.sh 的
+# BOARD_WIFI_TAG 替换（R10 / H10-CU），SSID 统一为 PT1570-<型号>-<频段>。
 config wifi-device 'radio0'
 	option type 'mac80211'
 	option path 'soc/f4325000.pcie/pci0000:00/0000:00:00.0/0000:01:00.0'
@@ -13,7 +15,7 @@ config wifi-iface 'default_radio0'
 	option device 'radio0'
 	option network 'lan'
 	option mode 'ap'
-	option ssid 'PT1570-H10-CU-5G'
+	option ssid 'PT1570-@WIFI_TAG@-5G'
 	option encryption 'none'
 
 config wifi-device 'radio1'
@@ -30,5 +32,5 @@ config wifi-iface 'default_radio1'
 	option device 'radio1'
 	option network 'lan'
 	option mode 'ap'
-	option ssid 'PT1570-H10-CU-2.4G'
+	option ssid 'PT1570-@WIFI_TAG@-2.4G'
 	option encryption 'none'

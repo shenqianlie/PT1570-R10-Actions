@@ -19,7 +19,7 @@
 | `env:` 集中所有可调参数 | `build-ont-core.yml` 顶部集中 `BUILD_ROOT` / `DIY_P1_SH` / `DIY_P2_SH` 等；变体参数外置到 `scripts/build-variants.sh` |
 | `diy-part1.sh`（feeds 更新前） | `scripts/diy-part1.sh` + `scripts/wf-feeds-update.sh` |
 | `diy-part2.sh`（feeds 安装后） | `scripts/diy-part2.sh` |
-| `.config` 独立配置文件 | `boards/<board>/Config.txt` + `scripts/config-*.txt` + `scripts/packages-*.txt` |
+| `.config` 独立配置文件 | `scripts/Config-common.txt` + `scripts/config-*.txt` + `scripts/packages-*.txt` |
 | 单一 `openwrt-builder.yml` | 单一 `build-ont-core.yml`（`workflow_call`），两条原 dispatch 入口保留为薄入口 |
 | 步骤短小、职责单一 | core 中每个 `run` 基本为一行脚本调用，业务断言全部在 `scripts/` |
 
@@ -43,9 +43,9 @@ core 的执行阶段（对应 P3TERX 的顺序）：
 4. 恢复缓存（toolchain / ccache / dl，键由 `scripts/wb-cache.sh key` 按工具链定义文件指纹生成；`dl` 全仓共享，构建结束后 `scripts/wb-cache.sh prune` 清理超额旧缓存）
 5. `Load custom feeds (before update)` → `scripts/wf-feeds-update.sh`（调用 `diy-part1.sh` + `feeds update -a`，保留失败诊断 trap）
 6. `Install feeds and apply feed fixes` → `scripts/wf-feeds.sh`（`feeds install -a` + 校验与修复）
-7. `Load custom configuration (diy-part2.sh)` → `scripts/diy-part2.sh`（`apply.sh` + `apply-common-system.sh` + xxmesh 注入）
+7. `Load custom configuration (diy-part2.sh)` → `scripts/diy-part2.sh`（`board-apply.sh` + `apply-common-system.sh` + xxmesh 注入）
 8. `Configure` → `scripts/wf-configure.sh`
-9. `Verify board assets` → `verify.py` + `scripts/wb-cache.sh check-packages`
+9. `Verify board assets` → `scripts/board-verify.sh` + `scripts/wb-cache.sh check-packages`
 10. `Prepare restored cache` → `Upload config (test_only)` → `Build toolchain` → `Build firmware and verify image`（`scripts/wf-build-firmware.sh`）
 11. 上传产物与日志、保存缓存、生成并发布 Release（`scripts/wf-release-body.sh`）
 
@@ -69,8 +69,8 @@ core 的执行阶段（对应 P3TERX 的顺序）：
 1. **按修改速查表改文件**（见根目录 README），不要往 workflow 里加内联脚本。
 2. **本地语法自检**（仓库根目录）：
    ```bash
-   for f in scripts/*.sh boards/*/scripts/*.sh; do bash -n "$f"; done
-   python3 -m py_compile scripts/*.py boards/*/scripts/*.py
+   for f in scripts/*.sh; do bash -n "$f"; done
+   python3 -m py_compile scripts/*.py
    python3 -c "import yaml,glob; [yaml.safe_load(open(f,encoding='utf-8')) for f in glob.glob('.github/workflows/*.yml')]"
    ```
 3. **CI 护栏验证**：运行对应固件入口，`test_only=true`、`board=all`。确认两板 job 成功且日志出现 `ALL ASSERTIONS PASSED`，检查下载的 `Config-final.txt`。
