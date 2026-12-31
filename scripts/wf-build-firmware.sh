@@ -41,10 +41,12 @@ ROOTFS=$(ls -d build_dir/target-*/root-taurus* 2>/dev/null | head -1)
 bash "$WS/scripts/wf-verify-image.sh" "$ROOTFS" "$BOARD" "$COMPAT" "${VARIANT_VERIFY_IMAGE_EXTRA:-}"
 
 FW_SHA256=$(sha256sum "$WS/artifact/$FW_NAME" | cut -d' ' -f1)
+FW_SIZE=$(stat -c%s "$WS/artifact/$FW_NAME")
 {
   echo "FW_NAME=$FW_NAME"
   echo "FW_STEM=$FW_STEM"
   echo "FW_SHA256=$FW_SHA256"
+  echo "FW_SIZE=$FW_SIZE"
 } >> "$GITHUB_ENV"
 echo "===== artifact (sysupgrade only) ====="
 ls -lh "$WS/artifact"

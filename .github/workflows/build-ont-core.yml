@@ -64,6 +64,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       boards: ${{ steps.pick.outputs.boards }}
+      build_ts: ${{ steps.ts.outputs.build_ts }}
     steps:
       - name: Checkout build assets
         uses: actions/checkout@v5
@@ -76,6 +77,16 @@ jobs:
         env:
           SELECTION: ${{ inputs.board }}
         run: bash "$GITHUB_WORKSPACE/scripts/ci-select-boards.sh" "$SELECTION"
+
+      # 北京时间后缀在 select 统一生成一次，两板 matrix job 共用同一后缀，
+      # 避免跨分钟启动导致同批产物时间戳漂移。
+      - name: Compute build timestamp (Asia/Shanghai)
+        id: ts
+        shell: bash
+        run: |
+          TS="$(TZ=Asia/Shanghai date +%Y%m%d-%H%M)"
+          echo "build_ts=$TS" >> "$GITHUB_OUTPUT"
+          echo "BUILD_TS=$TS (shared by all matrix jobs)"
 
   build:
     name: ${{ matrix.board }} / ${{ inputs.variant }}
@@ -90,6 +101,8 @@ jobs:
       cancel-in-progress: false
     runs-on: ubuntu-24.04
     timeout-minutes: 420
+    env:
+      BUILD_TS: ${{ needs.select.outputs.build_ts }}
 
     steps:
       - name: Checkout build assets
@@ -308,11 +321,27 @@ jobs:
         if: ${{ !inputs.test_only && inputs.create_release }}
         run: bash "$GITHUB_WORKSPACE/scripts/wf-release-body.sh" release.txt
 
+      # 发布失败（例如大文件上传超时）时不直接判死：资产已完整上传但停在
+      # 草稿态时，由 ensure 步骤 PATCH 转正；确无资产才让 job 失败。
       - name: Publish release
+        id: publish
         if: ${{ !inputs.test_only && inputs.create_release }}
         uses: softprops/action-gh-release@v3
+        continue-on-error: true
         with:
           tag_name: ${{ env.FW_STEM }}
           name: ${{ env.FW_STEM }}
           files: artifact/*.itb
           body_path: release.txt
+
+      - name: Ensure release is published (self-heal draft)
+        if: ${{ !inputs.test_only && inputs.create_release }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash "$GITHUB_WORKSPACE/scripts/wf-release-ensure.sh"
+
+      - name: Clean up superseded releases and tags
+        if: ${{ !inputs.test_only && inputs.create_release }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash "$GITHUB_WORKSPACE/scripts/wf-release-cleanup.sh"

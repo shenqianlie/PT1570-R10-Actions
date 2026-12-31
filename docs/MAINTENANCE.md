@@ -47,7 +47,7 @@ core 的执行阶段（对应 P3TERX 的顺序）：
 8. `Configure` → `scripts/wf-configure.sh`
 9. `Verify board assets` → `scripts/board-verify.sh` + `scripts/wb-cache.sh check-packages`
 10. `Prepare restored cache` → `Upload config (test_only)` → `Build toolchain` → `Build firmware and verify image`（`scripts/wf-build-firmware.sh`）
-11. 上传产物与日志、保存缓存、生成并发布 Release（`scripts/wf-release-body.sh`）
+11. 上传产物与日志、保存缓存（`Save toolchain` 仅在未命中确定性键且工具链成功时保存；`Save ccache` 仅在固件构建成功时保存；`Prune stale caches` 每变体仅留 1 份 build/ccache）→ 生成并发布 Release（`wf-release-body.sh` → `Publish release` → `wf-release-ensure.sh` 草稿自愈 → `wf-release-cleanup.sh` 自动清理同家族旧 Release/tag）
 
 ## 三、断言等价性核对
 

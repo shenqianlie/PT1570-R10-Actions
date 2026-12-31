@@ -49,8 +49,11 @@ PY
 REF="${SOURCE_REF_INPUT:-}"
 [ -n "$REF" ] || REF="$VARIANT_DEFAULT_REF"
 
-# 单次 job 统一的北京时间后缀；build/upload/release 全程复用，避免跨分钟漂移
-BUILD_TS="$(python3 -c 'from datetime import datetime, timezone, timedelta; print(datetime.now(timezone(timedelta(hours=8))).strftime("%Y%m%d-%H%M"))')"
+# 构建时间后缀：优先用 select job 统一传入的 BUILD_TS（两板同批一致），
+# 本地/单 job 运行未传入时才回退现场计算。
+if [ -z "${BUILD_TS:-}" ]; then
+  BUILD_TS="$(python3 -c 'from datetime import datetime, timezone, timedelta; print(datetime.now(timezone(timedelta(hours=8))).strftime("%Y%m%d-%H%M"))')"
+fi
 
 {
   echo "BOARD=$BOARD"

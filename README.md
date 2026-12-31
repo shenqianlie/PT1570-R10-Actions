@@ -57,7 +57,7 @@ CI 结构参照 [P3TERX/Actions-OpenWrt](https://github.com/P3TERX/Actions-OpenW
 
 ## 产物约定
 
-产物保留上游原始镜像名并追加北京时间后缀：`<openwrt|immortalwrt>-taurus-generic-<profile>-squashfs-sysupgrade-<YYYYMMDD-HHMM>.itb`（如 `openwrt-taurus-generic-youhua_pt1570_r10_4ge-squashfs-sysupgrade-20261228-2115.itb`）。两条入口通过 `openwrt-` / `immortalwrt-` 前缀与构建时间区分；artifact 名与 Release tag 取同一去后缀 stem，诊断附件为 `<stem>-{config,build-log}-<run>`；固件 SHA256 写入 Release 正文。
+产物保留上游原始镜像名并追加北京时间后缀：`<openwrt|immortalwrt>-taurus-generic-<profile>-squashfs-sysupgrade-<YYYYMMDD-HHMM>.itb`（如 `openwrt-taurus-generic-youhua_pt1570_r10_4ge-squashfs-sysupgrade-20261228-2115.itb`）。两条入口通过 `openwrt-` / `immortalwrt-` 前缀与构建时间区分；artifact 名与 Release tag 取同一去后缀 stem，诊断附件为 `<stem>-{config,build-log}-<run>`；固件 SHA256 写入 Release 正文。构建时间后缀由 core 的 `select` job 统一生成一次，两板同批产物一致。发布后 `scripts/wf-release-ensure.sh` 校验资产完整性并把残留草稿自动转正，`scripts/wf-release-cleanup.sh` 按「同基线 + 同板型」家族只保留最新一份 Release 与 tag。
 
 ## 目录约定
 
