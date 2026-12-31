@@ -226,7 +226,7 @@ jobs:
         if: ${{ inputs.test_only }}
         uses: actions/upload-artifact@v6
         with:
-          name: ${{ env.FW_STEM }}-config-${{ github.run_number }}
+          name: ${{ env.ARTIFACT_PREFIX }}-config-${{ github.run_number }}
           path: Config-final.txt
           if-no-files-found: error
           retention-days: 30
@@ -281,7 +281,7 @@ jobs:
         if: ${{ !inputs.test_only }}
         uses: actions/upload-artifact@v6
         with:
-          name: ${{ env.FW_STEM }}
+          name: ${{ env.ARTIFACT_PREFIX }}
           path: artifact/*.itb
           if-no-files-found: error
           retention-days: 30
@@ -290,7 +290,7 @@ jobs:
         if: ${{ always() }}
         uses: actions/upload-artifact@v6
         with:
-          name: ${{ env.FW_STEM }}-build-log-${{ github.run_number }}
+          name: ${{ env.ARTIFACT_PREFIX }}-build-log-${{ github.run_number }}
           path: build.log
           if-no-files-found: warn
           retention-days: 30
@@ -332,8 +332,8 @@ jobs:
         uses: softprops/action-gh-release@v3
         continue-on-error: true
         with:
-          tag_name: ${{ env.FW_STEM }}
-          name: ${{ env.FW_STEM }}
+          tag_name: ${{ env.ARTIFACT_PREFIX }}
+          name: ${{ env.ARTIFACT_PREFIX }}
           files: artifact/*.itb
           body_path: release.txt
 

@@ -45,6 +45,7 @@ FW_SIZE=$(stat -c%s "$WS/artifact/$FW_NAME")
 {
   echo "FW_NAME=$FW_NAME"
   echo "FW_STEM=$FW_STEM"
+  echo "ARTIFACT_PREFIX=$FW_STEM"
   echo "FW_SHA256=$FW_SHA256"
   echo "FW_SIZE=$FW_SIZE"
 } >> "$GITHUB_ENV"

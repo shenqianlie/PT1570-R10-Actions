@@ -71,6 +71,9 @@ fi
   echo "SOURCE_REF_INPUT=$REF"
   echo "XXMESH_REF_INPUT=${XXMESH_REF_INPUT:-main}"
   echo "ASSET_HASH=$ASSET_HASH"
+  # artifact 名称前缀：test_only / 构建早期失败时用确定性回退名；
+  # 固件真正产出后由 wf-build-firmware.sh 用最终 FW_STEM 覆盖。
+  echo "ARTIFACT_PREFIX=${VARIANT_NAME}-${BOARD}-${BUILD_TS}"
   echo "VARIANT_CLONE_SH=$VARIANT_CLONE_SH"
   echo "VARIANT_CLONE_REPO=$VARIANT_CLONE_REPO"
   echo "VARIANT_CONFIG_EXTRA=$VARIANT_CONFIG_EXTRA"
